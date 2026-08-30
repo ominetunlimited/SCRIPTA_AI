@@ -96,23 +96,247 @@ function bases(word: string): string[] {
   return out;
 }
 
-export function isKnownWord(raw: string): boolean {
-  const w = raw.toLowerCase().replace(/['’]/g, "'");
-  if (CORE_VOCAB.has(w)) return true;
-  for (const b of bases(w)) if (CORE_VOCAB.has(b)) return true;
+// ---------------------------------------------------------------------------
+// SCRIPTA Linguistic Core — layered lexical database.
+//
+// Layer 1  CORE_ENGLISH   high-frequency general vocabulary (CORE_VOCAB above)
+// Layer 2  COMMON_BASE    additional common lemmas (broad false-positive guard)
+// Layer 3  EN_GB          British spelling / usage forms
+// Layer 4  EN_US          American spelling / usage forms
+// Layer 5  DOMAIN         technical, legal, academic + Nigerian/local vocabulary
+// Layer 6  NAMES          proper nouns & place names (also in dictionary.ts)
+// Layer 7  USER           personal dictionary (supplied at call time)
+//
+// A token is "known" if it appears in any layer OR resolves to a known lemma
+// through morphology. Unknown ≠ wrong: classification happens in classifyToken.
+// ---------------------------------------------------------------------------
+
+const COMMON_BASE = `
+dry ridge attention chorus user users research analysis policy housing submit submitted
+argue argues argued argument arguments contain contains contained important several yesterday
+document documents today tomorrow morning afternoon evening night week month year day time
+word words sentence sentences paragraph paragraphs page pages text read reads reading write
+writes writing written wrote spell spelled spelling check checked checking correct corrected
+grammar style tone voice meaning clear clarity simple complex easy hard difficult fast slow
+quick long short tall high low wide narrow deep shallow thick thin heavy light dark bright
+colour color centre center metre meter litre liter catalogue catalog theatre theater grey gray
+judgement judgment realise realize recognise recognize emphasise emphasize analyse analyze
+practise practice programme program licence license defence defense offence offence favour favor
+honour honor flavour flavor neighbour neighbor labour labor behaviour behavior organisation
+organization authorisation authorization customisation customizationutilisation
+apartment flat petrol gas zipcode postcode cinema movie elevator lift lorry truck boot trunk
+bonnet hood pavement sidewalk rubbish trash holiday vacation queue line torch flashlight
+biscuit cookie chips fries aubergine eggplant courgette zucchini
+house home house policy policies economy economics education health hospital school student
+teacher learning teaching study studies learn learns city town village country state region
+district community population people person persons child children man men woman women
+water food energy power technology science engineering mathematics physics chemistry biology
+history geography language english french spanish chinese arabic hindi swahili yoruba igbo hausa
+music art culture sport football soccer cricket rugby tennis basketball game team player coach
+money price cost value market trade business company firm bank finance investment budget tax
+law legal court judge lawyer justice crime police government minister president prime parliament
+election vote voter party democracy freedom right rights human civil social public private
+war peace conflict security army soldier weapon treaty agreement contract negotiation diplomacy
+climate environment pollution carbon emission sustainability agriculture farm crop harvest soil
+rain drought flood forest animal wildlife species health disease virus vaccine medicine patient
+treatment therapy surgery diagnosis symptom chronic acute mental physical wellbeing nutrition
+internet software hardware network data database server cloud algorithm artificial intelligence
+machine learning model neural training dataset platform application website browser search
+social media video image photo camera phone mobile device screen keyboard application code
+developer engineer designer manager director executive officer staff employee employer job
+career salary wage income profit revenue growth development progress innovation invention
+patent copyright trademark brand product service customer client consumer quality standard
+regulation compliance risk assessment evaluation measurement indicator metric performance
+target goal objective strategy plan project task deadline schedule timeline milestone deliverable
+outcome result impact effect consequence influence factor element component aspect feature
+characteristic property attribute variable parameter condition situation circumstance context
+environment setting background framework structure system process procedure method technique
+approach tool instrument mechanism device equipment material resource input output feedback
+response reaction behaviour attitude perception opinion belief view perspective standpoint
+angle dimension scale scope range extent degree level stage phase step part portion segment
+section division branch department unit team group collection series sequence order arrangement
+organisation pattern trend tendency direction movement change transformation transition shift
+variation difference similarity comparison contrast relationship connection link association
+correlation interaction communication conversation dialogue discussion debate exchange
+information knowledge wisdom understanding insight awareness consciousness memory thought idea
+concept notion theory hypothesis assumption premise conclusion inference deduction reasoning
+logic evidence proof demonstration illustration example instance case sample specimen
+`;
+
+const EN_GB = `
+colour colours coloured colouring colourless organise organised organiser organisers organising
+organisation organisations recognise recognised recognises recognising recognition analyse
+analysed analyses analysing analysis analyst analysts behaviour behaviours centre centres centred
+centring programme programmes programmed programming metre metres litre litres theatre theatres
+catalogue catalogues grey greys judgement judgements realise realised realises realising realise
+recognise emphasise emphasised emphasises emphasising practise practised practises practising
+licence licences defence defences offence offences favour favoured favouring favourite favourites
+honour honoured honouring honourable flavour flavours neighbour neighbours neighbourhood labour
+laboured labourer labourers travelling travelled traveller travellers labelling labelled cancelling
+cancelled marvellous jewellery tyre tyres kerb kerbs plough ploughs ploughed mum mums gaol gaols
+whilst amongst learnt burnt spelt dreamt spoilt smelt knelt dealt
+`;
+
+const EN_US = `
+color colors colored coloring colorless organize organized organizer organizers organizing
+organization organizations recognize recognized recognizes recognizing recognition analyze
+analyzed analyzes analyzing analysis analyst analysts behavior behaviors center centers centered
+centering program programs programmed programming meter meters liter liters theater theaters
+catalog catalogs gray grays judgment judgments realize realized realizes realizing recognize
+recognizes emphasize emphasized emphasizes emphasizing practice practiced practices practicing
+license licenses defense defenses offense offenses favor favored favoring favorite favorites
+honor honored honoring honorable flavor flavors neighbor neighbors neighborhood labor labored
+laborer laborers traveling traveled traveler travelers labeling labeled canceling canceled
+marvelous jewelry tire tires curb curbs plow plows plowed mom moms jail jails
+while among learned burned spelled dreamed spoiled smelled knelt
+`;
+
+const DOMAIN = `
+naira kobo harmattan pidgin creole naija jollof afrobeats highlife juju fuji apala okada danfo
+keke agbada ankara aso george buba iro sokoto fila kente dashiki suya moi egusi fufu garri akara
+pounded efo riro ogbono pepper soup chapman zobo puff puff chin chin plantain yam cassava cocoyam
+ubuntu umuntu harambee griot orature proverb proverbs folklore masquerade chieftaincy emirate
+caliphate sultanate obi igwe eze oba ooni alaafin olubadan amir emir shehu waziri
+jurisprudence tribunal tribunals ordinance ordinances statutory precedent precedents litigation
+plaintiff plaintiffs defendant defendants counsel contractual indemnity arbitration mediation
+affidavit affidavits injunction injunctive evidentiary epistemic epistemology epistemological
+falsifiable falsifiability heuristic heuristics taxonomy ontologies ontology semantics syntactic
+morphology morphological phonology phonetic etymology lexicon lexicons corpus corpora lemma lemmas
+tokenise tokenised tokeniser tokenize tokenizer stylometry stylometric bibliometric bibliometrics
+scientometric altmetrics preprint preprints metadata doi isbn issn pmid orcid arxiv ibid sic
+webhook webhooks plugin plugins middleware frontend backend runtime namespace refactor refactoring
+async callback codec codecs latency throughput boolean versioning autosave onboarding tooltip
+dropdown popover dashboard dashboards embedding embeddings benchmark benchmarks dataset datasets
+scalable affordance affordances cohort cohorts proportionate disproportionate misclassification
+misclassified viva vivas formulaic separability provenance disciplinary adjudication adjudicatory
+perplexity burstiness perplexity stylometric fingerprint fingerprints paraphrase paraphrasing
+paraphrased plagiarism plagiarise plagiarised normalisation normalise normalised
+`;
+
+const NAMES = `
+nigeria abuja lagos kano ibadan enugu jos kaduna benin abia imo anambra rivers akwa cross river
+delta edo ekiti gombe jigawa kwara nasarawa niger ogun ondo osun oyo plateau sokoto taraba yobe
+zamfara abeokuta awka bauchi birnin calabar damaturu dutse ekiti gombe gusau ikeja ilorin jos
+katsina lokoja maiduguri makurdi minna oshogbo owerr port yenagoa yola
+ghana kenya tanzania uganda zimbabwe zambia botswana namibia malawi mozambique congo cameroon
+senegal mali togo benin burkina niger chad sudan ethiopia somalia rwanda burundi angola
+accra nairobi kampala harare lusaka gaborone windhoek maputo yaounde dakar bamako lome cotonou
+ouagadougou ndjamena khartoum addis mogadishu kigali bujumbura luanda
+africa asia europe america australia antarctica atlantic pacific indian sahara nile congo niger
+united kingdom britain england scotland wales ireland france germany spain italy portugal netherlands
+belgium switzerland austria sweden norway denmark finland poland czech hungary romania greece turkey
+russia china japan india korea indonesia thailand vietnam philippines malaysia singapore canada mexico
+brazil argentina chile colombia peru egypt morocco algeria tunisia libya sudan somalia ethiopia
+`;
+
+let _full: Set<string> | null = null;
+export function fullLexicon(): Set<string> {
+  if (_full) return _full;
+  const s = new Set<string>(CORE_VOCAB);
+  for (const block of [COMMON_BASE, EN_GB, EN_US, DOMAIN, NAMES]) {
+    for (const w of block.split(/\s+/)) if (w.length > 1) s.add(w.toLowerCase());
+  }
+  _full = s;
+  return s;
+}
+
+export function isLexiconWord(w: string): boolean {
+  const lw = w.toLowerCase();
+  const full = fullLexicon();
+  if (full.has(lw)) return true;
+  for (const b of bases(lw)) if (full.has(b)) return true;
   return false;
 }
 
-// Damerau-Levenshtein with a cap, over first-letter buckets.
-const BY_FIRST = (() => {
+export function isKnownWord(raw: string): boolean {
+  const w = raw.toLowerCase().replace(/['’]/g, "'");
+  return isLexiconWord(w);
+}
+
+// ---------------------------------------------------------------------------
+// Token classification — unknown ≠ wrong (§10, §43, §44).
+// Returns a category + confidence so the UI can grade severity instead of
+// treating every dictionary miss as a hard error.
+// ---------------------------------------------------------------------------
+
+export type TokenCategory =
+  | "known" | "user-approved" | "proper-noun" | "technical-term" | "local-word"
+  | "typo" | "unfamiliar";
+
+export interface TokenAssessment {
+  category: TokenCategory;
+  confidence: number; // 0..1 that the classification is correct
+  suggestions: string[];
+  replacement: string; // "" unless a high-confidence fix exists
+  why: string; // plain-language explanation for the "Why?" panel
+}
+
+export function classifyToken(
+  raw: string,
+  opts: { userDict?: Set<string>; properNouns?: Set<string>; dialect?: "british" | "american"; original?: string },
+): TokenAssessment {
+  const w = raw.toLowerCase().replace(/’/g, "'");
+  const original = opts.original ?? raw;
+  const userDict = opts.userDict;
+  const properNouns = opts.properNouns;
+
+  if (userDict?.has(w)) {
+    return { category: "user-approved", confidence: 1, suggestions: [], replacement: "", why: "You added this word to your personal dictionary." };
+  }
+  if (properNouns?.has(w)) {
+    return { category: "proper-noun", confidence: 0.95, suggestions: [], replacement: "", why: "Recognised as a proper noun or local name; left untouched." };
+  }
+  if (isLexiconWord(w)) {
+    return { category: "known", confidence: 1, suggestions: [], replacement: "", why: "Present in the selected English dictionary (including inflected forms)." };
+  }
+
+  // Not in any layer. Decide: typo vs unfamiliar.
+  const suggestions = suggestFor(raw, 4);
+  const best = suggestions[0] ?? "";
+  const startsCapital = /^[A-Z]/.test(original);
+  const hasClose = best !== "" && damerau(w, best, 2) <= (w.length <= 5 ? 1 : 2);
+
+  if (hasClose) {
+    const dist = damerau(w, best, 2);
+    // High confidence for short words at distance 1, or any word at distance 1 with a single suggestion cluster.
+    const confidence = dist === 1 ? (w.length <= 6 ? 0.97 : 0.9) : 0.72;
+    const replacement = startsCapital ? best[0].toUpperCase() + best.slice(1) : best;
+    return {
+      category: "typo",
+      confidence,
+      suggestions,
+      replacement: confidence >= 0.7 ? replacement : "",
+      why: `“${raw}” is not in the ${opts.dialect === "american" ? "American" : "British"} English dictionary. “${best}” is the closest match by edit distance (${dist} edit${dist === 1 ? "" : "s"} away).`,
+    };
+  }
+
+  // No close candidate → unfamiliar, not wrong.
+  const likelyName = startsCapital || DOMAIN.includes(w) || NAMES.includes(w);
+  return {
+    category: likelyName ? "proper-noun" : "unfamiliar",
+    confidence: likelyName ? 0.7 : 0.35,
+    suggestions: [],
+    replacement: "",
+    why: likelyName
+      ? `“${raw}” looks like a name, place or specialised term, so it is not marked as a mistake.`
+      : `“${raw}” is not in the bundled dictionary and has no close match. It may be a name, technical or local term — only you can confirm. It is never auto-corrected.`,
+  };
+}
+
+// Damerau-Levenshtein with a cap, over first-letter buckets drawn from the
+// full layered lexicon (built lazily so all layers contribute candidates).
+let _byFirst: Map<string, string[]> | null = null;
+function byFirst(): Map<string, string[]> {
+  if (_byFirst) return _byFirst;
   const m = new Map<string, string[]>();
-  for (const w of CORE_VOCAB) {
+  for (const w of fullLexicon()) {
     const k = w[0];
     const arr = m.get(k);
     if (arr) arr.push(w); else m.set(k, [w]);
   }
+  _byFirst = m;
   return m;
-})();
+}
 
 function damerau(a: string, b: string, cap: number): number {
   const la = a.length, lb = b.length;
@@ -139,7 +363,7 @@ export function suggestFor(raw: string, max = 4): string[] {
   const w = raw.toLowerCase();
   if (w.length < 3 || w.length > 24) return [];
   const cap = w.length <= 5 ? 1 : 2;
-  const bucket = BY_FIRST.get(w[0]) ?? [];
+  const bucket = byFirst().get(w[0]) ?? [];
   const scored: { word: string; dist: number }[] = [];
   for (const c of bucket) {
     if (Math.abs(c.length - w.length) > cap) continue;
@@ -155,13 +379,23 @@ export interface SpellingHit {
   match: string;
   replacement: string;
   alternatives: string[];
+  category: TokenCategory;
+  confidence: number;
+  why: string;
 }
 
 // Finds words the bundled lexicon does not recognise, with proper-noun,
 // quotation and acronym awareness. Returns at most 15 hits per pass.
-export function collectSpelling(text: string, dictionary: string[], properNouns: Set<string>, knownMisspellings: (w: string) => boolean, skipIndices: Set<number>): SpellingHit[] {
+export function collectSpelling(
+  text: string,
+  dictionary: string[],
+  properNouns: Set<string>,
+  knownMisspellings: (w: string) => string | undefined,
+  skipIndices: Set<number>,
+  dialect: "british" | "american" = "british",
+): SpellingHit[] {
   const hits: SpellingHit[] = [];
-  const dict = new Set(dictionary.map((d) => d.toLowerCase()));
+  const userDict = new Set(dictionary.map((d) => d.toLowerCase()));
   const re = /[A-Za-z'’]+/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null && hits.length < 15) {
@@ -172,28 +406,38 @@ export function collectSpelling(text: string, dictionary: string[], properNouns:
     // Acronyms and mixed-case tokens (arXiv, iPhone, NGOs) are left alone.
     if (token.toUpperCase() === token || /[a-z][A-Z]|[A-Z][a-z]+[A-Z]/.test(token)) continue;
     const w = token.toLowerCase().replace(/’/g, "'");
-    if (dict.has(w) || properNouns.has(w)) continue;
-    if (knownMisspellings(w)) continue;
-    // Sentence-initial capital: only judge the lowercased form.
-    // Quoted material, contractions and identifier fragments (DOIs, URLs,
-    // version strings) are protected.
+    // Quoted material and identifier fragments (DOIs, URLs, version strings) are protected.
     const before = text[idx - 1];
     if (before === "“" || before === '"' || before === "'" || before === "‘" || before === "(") continue;
-    if (before === "/" || before === "." || (before !== undefined && /\d/.test(before))) continue;
+    if (before === "/" || (before !== undefined && /\d/.test(before))) continue;
+    // Contractions: judge only the head ("doesn" in doesn't).
     if (token.includes("'") || token.includes("’")) {
       const head = w.split("'")[0];
-      if (head.length < 3 || isKnownWord(head)) continue;
-    } else if (isKnownWord(token)) {
+      if (head.length < 3 || isLexiconWord(head)) continue;
+    }
+
+    // Known-misspelling map is a curated high-confidence rule (recieve → receive).
+    const curated = knownMisspellings(w);
+    if (curated) {
+      const fixed = /^[A-Z]/.test(token) ? curated[0].toUpperCase() + curated.slice(1) : curated;
+      hits.push({
+        index: idx, match: token, replacement: fixed,
+        alternatives: [], category: "typo", confidence: 0.99,
+        why: `“${curated}” is the standard spelling; “${token}” is a common misspelling of it.`,
+      });
       continue;
     }
-    const suggestions = suggestFor(token);
-    const best = suggestions[0] ?? "";
-    hits.push({
-      index: idx,
-      match: token,
-      replacement: /^[A-Z]/.test(token) && best ? best[0].toUpperCase() + best.slice(1) : best,
-      alternatives: suggestions.slice(1),
-    });
+
+    // Layered classification: user dict → proper noun → lexicon → typo → unfamiliar.
+    const a = classifyToken(token, { userDict, properNouns, dialect, original: token });
+    if (a.category === "known" || a.category === "user-approved" || a.category === "proper-noun" || a.category === "technical-term" || a.category === "local-word") continue;
+    if (a.category === "unfamiliar") {
+      // Soft signal only — never presented as a definite error, never auto-fixed.
+      hits.push({ index: idx, match: token, replacement: "", alternatives: [], category: "unfamiliar", confidence: a.confidence, why: a.why });
+      continue;
+    }
+    // typo
+    hits.push({ index: idx, match: token, replacement: a.replacement, alternatives: a.suggestions.slice(1), category: "typo", confidence: a.confidence, why: a.why });
   }
   return hits;
 }

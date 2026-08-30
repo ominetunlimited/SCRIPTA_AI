@@ -26,9 +26,11 @@ const KIND_WHY: Record<Issue["kind"], string> = {
   rhythm: "Uniform or overloaded rhythm is a strong machine-writing signal and is hard to read.",
 };
 
-// High-confidence, meaning-safe fixes (spelling + duplicated tokens + punctuation spacing).
+// High-confidence, meaning-safe fixes. A fix is "safe" only when it has a
+// non-empty replacement AND high confidence — so unfamiliar words (which have
+// no safe replacement) are never auto-edited or deleted (§48, §49).
 const isSafe = (i: Issue) =>
-  i.kind === "spelling" ||
+  (i.kind === "spelling" && i.replacement !== "" && (i.confidence ?? 0) >= 0.9) ||
   (i.replacement !== "" && ["Repeated word.", "Duplicated article.", "Multiple consecutive spaces.", "Duplicated terminal punctuation.", "Space before punctuation."].includes(i.message));
 
 interface Popover { word: string }
@@ -613,8 +615,22 @@ export default function Editor({ app }: { app: AppCtx }) {
                           <div className="flex items-start gap-2">
                             <SevDot sev={i.severity} />
                             <div className="min-w-0 flex-1">
-                              <p className="text-[12px] leading-snug text-mist-200">{i.message}</p>
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="text-[12px] leading-snug text-mist-200">{i.message}</p>
+                                {typeof i.confidence === "number" && (
+                                  <span
+                                    title="Engine confidence that this finding is correct"
+                                    className={"shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[8.5px] " + (i.confidence >= 0.85 ? "bg-coral-900/60 text-coral-300" : i.confidence >= 0.6 ? "bg-amber-900/50 text-amber-300" : "bg-ink-700 text-mist-400")}>
+                                    {Math.round(i.confidence * 100)}%
+                                  </span>
+                                )}
+                              </div>
                               <p className="mt-1 text-[10.5px] leading-snug text-mist-500">{KIND_WHY[i.kind]}</p>
+                              {i.why && (
+                                <p className="mt-1 rounded border-l-2 border-cyan-500/50 bg-cyan-900/15 px-2 py-1 text-[10px] leading-snug text-mist-400">
+                                  <span className="font-semibold text-cyan-300">Why: </span>{i.why}
+                                </p>
+                              )}
                               {i.match && (
                                 <p className="mt-1.5 truncate rounded bg-ink-900 px-2 py-1 font-mono text-[10.5px] text-mist-400">
                                   …{i.context.split(i.match)[0]}<mark className="rounded-sm bg-coral-500/25 px-0.5 text-coral-300">{i.match}</mark>{i.context.split(i.match).slice(1).join("")}

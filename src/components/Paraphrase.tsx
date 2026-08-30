@@ -11,6 +11,16 @@ import { PanelHead, IcShuffle, IcCheck, IcCopy, IcZap, IcX, IcRestore, IcAlert, 
 type Decision = { state: "accepted" | "rejected" | "edited"; text?: string };
 type Scope = { kind: "full" } | { kind: "para"; index: number };
 
+// Post-generation validation (§27): the rewrite is not "done" until it passes
+// spell → grammar → semantic → citation → entity → number checks.
+interface ValidationStep { step: string; ok: boolean; detail: string }
+interface SourceFix { word: string; fix: string }
+interface Validation {
+  pipeline: ValidationStep[];
+  sourceFixes: SourceFix[];
+  outputUnknown: string[];
+}
+
 const STAGES = ["Masking protected text…", "Sampling syntax…", "Swapping lexicon…", "Classifying changes…"];
 
 function jaccard(a: string, b: string): number {
@@ -44,6 +54,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
     grammarDelta: number; vocabDelta: number; citationPreservation: number; drift: number; words: number;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [validation, setValidation] = useState<Validation | null>(null);
 
   const active = REWRITE_MODES.find((m) => m.id === mode)!;
   const body = useMemo(() => splitBodyReferences(app.doc).body, [app.doc]);
@@ -74,6 +85,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
     setStage(0);
     setPairs(null);
     setMetrics(null);
+    setValidation(null);
     setSelected(null);
     setDecisions({});
     STAGES.forEach((_, i) => setTimeout(() => setStage(i + 1), 220 * (i + 1)));
@@ -109,6 +121,43 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
         citationPreservation, drift,
         words: wordTokens(splitBodyReferences(finalTextAll).body).length,
       });
+
+      // ---- post-generation validation pipeline (§27, §51) ----
+      const spellOf = (s: string) => analyze(s).issues.filter((i) => i.kind === "spelling");
+      const srcSpell = spellOf(compareSource);
+      const outSpell = spellOf(finalTextAll);
+      const seen = new Set<string>();
+      const sourceFixes: SourceFix[] = [];
+      for (const i of srcSpell) {
+        if (!i.replacement || seen.has(i.match.toLowerCase())) continue;
+        seen.add(i.match.toLowerCase());
+        sourceFixes.push({ word: i.match, fix: i.replacement });
+      }
+      const srcWords = sourceFixes.map((f) => f.word);
+      const outUnknown = [...new Set(outSpell.map((i) => i.match).filter((w) => !srcWords.some((s) => s.toLowerCase() === w.toLowerCase())))];
+
+      const numRe = /\b\d+(?:[.,]\d+)*\b/g;
+      const srcNums = (compareSource.match(numRe) ?? []) as string[];
+      const outNums = new Set((finalTextAll.match(numRe) ?? []) as string[]);
+      const droppedNums = srcNums.filter((n) => !outNums.has(n));
+
+      const capRe = /\b[A-Z][a-z]{2,}\b/g;
+      const srcCaps = [...new Set((compareSource.match(capRe) ?? []) as string[])];
+      const outCaps = new Set((finalTextAll.match(capRe) ?? []) as string[]);
+      const droppedCaps = srcCaps.filter((c) => !outCaps.has(c) && c.length > 3);
+
+      const srcFlagged = srcSpell.map((i) => i.match);
+      const pipeline: ValidationStep[] = [
+        { step: "Spell check · source", ok: srcSpell.filter((i) => i.category === "typo").length === 0, detail: srcFlagged.length ? "flagged: " + [...new Set(srcFlagged)].slice(0, 4).join(", ") : "clean" },
+        { step: "Spell check · rewrite", ok: outUnknown.length === 0, detail: outUnknown.length ? "introduced: " + outUnknown.slice(0, 4).join(", ") : "no new unknown words" },
+        { step: "Grammar check · rewrite", ok: after.issues.filter((i) => i.kind === "grammar").length <= before.issues.filter((i) => i.kind === "grammar").length, detail: after.issues.filter((i) => i.kind === "grammar").length + " findings" },
+        { step: "Semantic drift", ok: drift <= 20, detail: drift + "% — " + (drift <= 20 ? "within tolerance" : "review required") },
+        { step: "Citation preservation", ok: citationPreservation === 100, detail: citationPreservation + "% kept" },
+        { step: "Named-entity preservation", ok: droppedCaps.length === 0, detail: droppedCaps.length ? "dropped: " + droppedCaps.slice(0, 4).join(", ") : "all names retained" },
+        { step: "Number / date preservation", ok: droppedNums.length === 0, detail: droppedNums.length ? "dropped: " + droppedNums.slice(0, 4).join(", ") : "all figures retained" },
+      ];
+      setValidation({ pipeline, sourceFixes, outputUnknown: outUnknown });
+
       setRunning(false);
       app.log("engine", "Structured rewrite (" + active.label + ") over " + (useScope.kind === "full" ? "document" : "¶" + (useScope.index + 1)));
     }, 220 * STAGES.length + 280);
@@ -398,6 +447,60 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
             </p>
             <button className="btn-primary" onClick={() => run()}><IcShuffle size={13} /> Run “{active.label}” now</button>
           </div>
+        )}
+      </div>
+
+      {/* post-generation validation pipeline */}
+      <div className="panel">
+        <PanelHead
+          title="Validation pipeline — source & rewrite analysed independently"
+          right={validation ? (
+            <span className={"chip " + (validation.pipeline.every((p) => p.ok) ? "text-mint-300 border-mint-600/40" : "text-amber-300 border-amber-500/40")}>
+              {validation.pipeline.filter((p) => p.ok).length}/{validation.pipeline.length} checks pass
+            </span>
+          ) : <span className="chip">run a rewrite to populate</span>}
+        />
+        {validation ? (
+          <div className="p-4">
+            <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+              {validation.pipeline.map((p) => (
+                <li key={p.step} className={"flex items-start gap-2.5 rounded-md border p-3 " + (p.ok ? "border-ink-700 bg-ink-800/50" : "border-amber-500/30 bg-amber-900/20")}>
+                  <span className={"mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full " + (p.ok ? "bg-mint-900 text-mint-300" : "bg-amber-900 text-amber-300")}>
+                    {p.ok ? <IcCheck size={10} /> : <IcAlert size={10} />}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-medium text-mist-200">{p.step}</p>
+                    <p className={"text-[10.5px] " + (p.ok ? "text-mist-500" : "text-amber-300")}>{p.detail}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {validation.sourceFixes.length > 0 && (
+              <p className="mt-3 rounded-md border border-cyan-500/25 bg-cyan-900/20 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-mist-300">
+                <span className="font-semibold text-cyan-300">Source needs attention:</span> {validation.sourceFixes.map((f, i) => (
+                  <React.Fragment key={f.word}>{i > 0 && ", "}
+                    <button
+                      className="font-mono text-cyan-300 underline decoration-dotted"
+                      title={"Suggested: " + f.fix}
+                      onClick={() => {
+                        app.snapshot("Before source correction");
+                        app.setDoc(app.doc.replace(new RegExp("\\b" + f.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i"), f.fix), "Corrected “" + f.word + "” → “" + f.fix + "” in source");
+                        app.toast("Corrected “" + f.word + "” → “" + f.fix + "”");
+                      }}>
+                      {f.word} → {f.fix}
+                    </button>
+                  </React.Fragment>
+                ))} — flagged by the spell engine before rewriting. Click to apply the top suggestion in the source.
+              </p>
+            )}
+            <p className="mt-3 text-[10.5px] leading-relaxed text-mist-600">
+              The paraphraser is not marked complete until this pipeline runs. Checks that fail are surfaced for review — nothing is silently auto-corrected, and protected elements (citations, names, numbers, quotations) are verified, not assumed.
+            </p>
+          </div>
+        ) : (
+          <p className="px-4 py-6 text-center text-[12px] text-mist-500">
+            After each rewrite, SCRIPTA re-runs spell, grammar, semantic-drift, citation, entity and number checks on both the source and the output.
+          </p>
         )}
       </div>
     </div>

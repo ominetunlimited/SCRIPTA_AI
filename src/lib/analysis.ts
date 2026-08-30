@@ -34,6 +34,9 @@ export interface Issue {
   index: number;
   context: string;
   engine: "writing" | "risk" | "originality" | "research";
+  confidence?: number; // 0..1 — drives Auto/Safe/Manual routing
+  why?: string; // plain-language explanation for the "Why?" panel
+  category?: string; // e.g. "typo" | "unfamiliar" | "wordiness"
 }
 
 export interface RiskIndicator {
@@ -168,47 +171,36 @@ function ctx(text: string, index: number, match: string): string {
   return (a > 0 ? "…" : "") + text.slice(a, b).replace(/\s+/g, " ") + (b < text.length ? "…" : "");
 }
 
-function pushIssue(list: Issue[], kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number, text: string) {
+function pushIssue(list: Issue[], kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number, text: string, confidence?: number, why?: string, category?: string) {
   list.push({
     id: `${kind}-${index}-${match.slice(0, 12)}`,
     kind, severity, message, match, replacement, index,
     context: ctx(text, index, match), engine: "writing",
+    confidence, why, category,
   });
 }
 
 function collectIssues(text: string, bodyText: string, dictionary: string[] = [], dialect: "british" | "american" = "british"): Issue[] {
   const issues: Issue[] = [];
   const seen = new Set<string>();
-  const add = (kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number) => {
+  const add = (kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number, confidence?: number, why?: string, category?: string) => {
     const key = `${kind}:${index}:${match}`;
     if (seen.has(key)) return;
     seen.add(key);
-    pushIssue(issues, kind, severity, message, match, replacement, index, text);
+    pushIssue(issues, kind, severity, message, match, replacement, index, text, confidence, why, category);
   };
 
-  // Spelling — respects the personal dictionary and never flags recognised
-  // proper nouns (Nigerian and African names, places, institutions, terms).
-  const flaggedAt = new Set<number>();
-  const wordRe = /[A-Za-z'’]+/g;
-  let m: RegExpExecArray | null;
-  while ((m = wordRe.exec(bodyText)) !== null) {
-    const w = m[0].toLowerCase();
-    if (dictionary.includes(w) || PROPER_NOUNS.has(w)) continue;
-    if (MISSPELLINGS[w]) {
-      const orig = m[0];
-      const fixed = MISSPELLINGS[w];
-      const cap = /^[A-Z]/.test(orig);
-      flaggedAt.add(m.index);
-      add("spelling", "high", `Misspelling — should be “${fixed}”.`, orig, cap ? fixed[0].toUpperCase() + fixed.slice(1) : fixed, m.index);
-    }
-  }
-  // Lexicon pass: any word the bundled dictionary does not recognise is
-  // flagged live with ranked suggestions.
-  for (const sp of collectSpelling(bodyText, dictionary, PROPER_NOUNS, (w) => !!MISSPELLINGS[w], flaggedAt)) {
-    if (!sp.replacement) {
-      add("spelling", "high", `“${sp.match}” is not in the dictionary. Add it if it is a name or term.`, sp.match, "", sp.index);
+  // Spelling & lexical pass — the Linguistic Core classifies every token as a
+  // curated misspelling, a high-confidence typo, or a soft "unfamiliar word".
+  // Unknown ≠ wrong: only confident typos get a strong flag; names, technical
+  // and local terms are protected; everything else is a gentle review prompt.
+  const spellingVariant = dialect === "american" ? "American" : "British";
+  for (const sp of collectSpelling(bodyText, dictionary, PROPER_NOUNS, (w) => MISSPELLINGS[w], new Set<number>(), dialect)) {
+    if (sp.category === "unfamiliar") {
+      add("spelling", "low", `Possible unfamiliar word: “${sp.match}”. Not in the ${spellingVariant} dictionary — confirm it, or add it to yours.`, sp.match, "", sp.index, sp.confidence, sp.why, "unfamiliar");
     } else {
-      add("spelling", "high", `Possible spelling mistake — did you mean “${sp.replacement}”?`, sp.match, sp.replacement, sp.index);
+      const sev = sp.confidence >= 0.85 ? "high" : "medium";
+      add("spelling", sev, sp.replacement ? `Possible spelling mistake — did you mean “${sp.replacement}”?` : `Possible spelling mistake: “${sp.match}”.`, sp.match, sp.replacement, sp.index, sp.confidence, sp.why, "typo");
     }
   }
 
