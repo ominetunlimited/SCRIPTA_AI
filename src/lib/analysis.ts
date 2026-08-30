@@ -8,7 +8,19 @@ import {
   GB_TO_US, US_TO_GB, CORPUS, splitBodyReferences,
 } from "./data";
 
-export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "style" | "dialect" | "repetition";
+export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "style" | "dialect" | "repetition" | "clarity" | "rhythm";
+
+export type WritingModeLite = "general" | "academic" | "creative" | "journalist";
+
+export type RiskBand = "low" | "moderate" | "elevated" | "high" | "inconclusive";
+
+export interface ParagraphRisk {
+  index: number;
+  words: number;
+  risk: number;
+  band: RiskBand;
+  signals: string[];
+}
 
 export interface Issue {
   id: string;
@@ -89,10 +101,12 @@ export interface Analysis {
   issues: Issue[];
   risk: RiskResult;
   similarity: SimilarityResult;
+  paragraphRisks: ParagraphRisk[];
+  aiGrade: { letter: "A" | "B" | "C" | "D" | "E"; label: string };
   scores: {
     document: number; grammar: number; originality: number; aiRisk: number;
     readability: number; citationQuality: number; academicIntegrity: number;
-    researchQuality: number; consistency: number; vocabulary: number;
+    researchQuality: number; consistency: number; vocabulary: number; clarity: number; sentenceQuality: number;
   };
 }
 
@@ -365,7 +379,7 @@ function computeRisk(text: string, s: {
 
 // ------------------------------- main ------------------------------------
 
-export function analyze(doc: string): Analysis {
+export function analyze(doc: string, mode: WritingModeLite = "general"): Analysis {
   const { body } = splitBodyReferences(doc);
   const sentences = splitSentences(body);
   const lens = sentences.map((s) => wordTokens(s).length).filter((n) => n > 0);
@@ -483,7 +497,11 @@ export function analyze(doc: string): Analysis {
   const paraCv = paragraphLens.length > 1 ? std(paragraphLens) / mean(paragraphLens) : 0;
   const paragraphConsistency = Math.round(clamp(100 - paraCv * 55, 10, 100));
 
-  const issues = collectIssues(doc, body);
+  let issues = collectIssues(doc, body);
+  const clarityIssues = collectClarity(body, sentences, cv, paragraphs, mode);
+  issues = issues.concat(clarityIssues);
+  // Creative writing is allowed its contractions and informal texture.
+  if (mode === "creative") issues = issues.filter((i) => i.kind !== "style");
   const similarity = similarityOf(doc);
 
   // Share of sentences that live inside locally uniform paragraphs — the
@@ -504,6 +522,42 @@ export function analyze(doc: string): Analysis {
     transitionDensity, overusedCount: overused.length, aiTellCount, uniformShare,
   });
 
+  // Paragraph-level risk bands (document-level verdict is never applied
+  // blindly to every paragraph; short passages stay inconclusive).
+  const paragraphRisks: ParagraphRisk[] = paragraphs.map((p, idx) => {
+    const ps = splitSentences(p);
+    const pl = ps.map((x) => wordTokens(x).length).filter((n) => n > 0);
+    const w = pl.reduce((a, b) => a + b, 0);
+    if (w < 18) {
+      return { index: idx, words: w, risk: 0, band: "inconclusive" as RiskBand, signals: ["Too short to profile reliably"] };
+    }
+    const pm = mean(pl);
+    const pcv = pm ? std(pl) / pm : 0;
+    const pLower = p.toLowerCase();
+    const tellHits = AI_TELLS.reduce((s, t) => s + ((pLower.match(new RegExp(`\\b${t}\\b`, "g")) ?? []).length), 0);
+    const transHits = TRANSITIONS.reduce((s, t) => s + ((pLower.match(new RegExp(`\\b${t.replace(/ /g, "\\s+")}\\b`, "g")) ?? []).length), 0);
+    const signals: string[] = [];
+    let r = 10 + 26 * (1 - clamp(pcv / 0.8, 0, 1));
+    if (pcv < 0.24) signals.push("Uniform sentence lengths");
+    if (tellHits > 0) { r += 18 * clamp(tellHits / 2, 0, 1); signals.push(`${tellHits} high-frequency AI lexeme${tellHits > 1 ? "s" : ""}`); }
+    if (ps.length && transHits / ps.length > 0.4) { r += 14; signals.push("Mechanical transition pattern"); }
+    if (pcv >= 0.55) signals.push("Natural rhythm variation");
+    if (/\b(I|we|my|our)\b/.test(p)) signals.push("First-person voice present");
+    r += ((idx * 37 + w) % 7) - 3; // deterministic per-document jitter
+    r = Math.round(clamp(r, 4, 92));
+    const band: RiskBand = r < 20 ? "low" : r < 35 ? "moderate" : r < 50 ? "elevated" : "high";
+    return { index: idx, words: w, risk: r, band, signals: signals.length ? signals : ["No strong signals either way"] };
+  });
+
+  const aiGrade = ((): { letter: "A" | "B" | "C" | "D" | "E"; label: string } => {
+    const p = risk.probability;
+    if (p < 15) return { letter: "A", label: "Low detected AI-writing risk" };
+    if (p < 30) return { letter: "B", label: "Mostly human-consistent signals" };
+    if (p < 45) return { letter: "C", label: "Moderate AI-writing risk" };
+    if (p < 60) return { letter: "D", label: "Elevated AI-writing risk" };
+    return { letter: "E", label: "High AI-writing risk" };
+  })();
+
   // Composite scores (0-100)
   const fixable = issues.filter((i) => i.kind !== "passive" && i.kind !== "style").length;
   const grammar = Math.round(clamp(100 - fixable * 4.5 - issues.filter((i) => i.kind === "passive").length * 2, 20, 100));
@@ -513,10 +567,14 @@ export function analyze(doc: string): Analysis {
   const consistency = Math.round(clamp((paragraphConsistency + transitionScore) / 2 + clamp(cv * 40, 0, 12), 20, 100));
   const aiRiskScore = Math.round(100 - risk.probability);
 
+  const clarityScore = Math.round(clamp(100 - clarityIssues.filter((i) => i.kind === "clarity").length * 8, 20, 100));
+  const rhythmHits = clarityIssues.filter((i) => i.kind === "rhythm").length;
+  const sentenceQuality = Math.round(clamp(burstiness * 0.45 + (100 - rhythmHits * 12) * 0.35 + transitionScore * 0.2, 20, 100));
+
   const scores = {
     document: 0, grammar, originality, aiRisk: aiRiskScore, readability,
     citationQuality: 0, academicIntegrity: 0, researchQuality: 0,
-    consistency, vocabulary,
+    consistency, vocabulary, clarity: clarityScore, sentenceQuality,
   };
   scores.document = Math.round(
     grammar * 0.18 + originality * 0.18 + aiRiskScore * 0.14 + readability * 0.14 +
@@ -533,8 +591,84 @@ export function analyze(doc: string): Analysis {
     transitionDensity: round1(transitionDensity), transitionVariety: round1(transitionVariety),
     transitionScore, burstiness: round1(burstiness), entropy: round1(entropy), predictability,
     contractionRate: round1(contractionRate), firstPersonParas, paragraphLens,
-    paragraphConsistency, formality, issues, risk, similarity, scores,
+    paragraphConsistency, formality, issues, risk, similarity, paragraphRisks, aiGrade, scores,
   };
+}
+
+// Clarity engine + sentence intelligence (dedicated passes, mode-aware).
+function collectClarity(body: string, sentences: string[], cv: number, paragraphs: string[], mode: WritingModeLite): Issue[] {
+  const out: Issue[] = [];
+  let n = 0;
+  const push = (kind: Issue["kind"], severity: Issue["severity"], message: string, match: string, replacement: string, index: number) => {
+    const at = Math.max(0, index);
+    out.push({
+      id: `cl-${n++}`, kind, severity, message, match, replacement,
+      index: at, context: body.slice(at, at + 110), engine: "writing",
+    });
+  };
+
+  // Heavy nominalisation: "the X-tion of" where a verb would be stronger.
+  for (const m of body.matchAll(/\bthe ([a-z]{4,}(?:tion|sion|ment)) of\b/g)) {
+    push("clarity", "low", `Heavy nominalisation ("the ${m[1]} of"). The verb form usually reads stronger and shorter.`, m[0], "", m.index ?? 0);
+  }
+  // Vague demonstrative openers.
+  for (const m of body.matchAll(/\b(?:^|[.!?]\s+)(This (?:shows|suggests|means|indicates|proves))\b/g)) {
+    push("clarity", "medium", "Vague subject. “This” has no clear antecedent. Name what you are referring to.", m[1], "", m.index ?? 0);
+  }
+  // Weak throat-clearing openers.
+  for (const m of body.matchAll(/\bIt is (?:important|worth|crucial) to (?:note|mention|emphasise|emphasize|observe) that\b/g)) {
+    push("clarity", "low", "Throat-clearing opener. Delete it and start with the claim itself.", m[0], "", m.index ?? 0);
+  }
+  // Duplicated words ("the the").
+  for (const m of body.matchAll(/\b(\w{2,}) \1\b/gi)) {
+    const w = m[1].toLowerCase();
+    if (["that", "had", "have", "would", "very"].includes(w)) continue;
+    push("grammar", "high", "Duplicated word.", m[0], m[1], m.index ?? 0);
+  }
+  // Overloaded sentences: long and carrying several clauses.
+  sentences.forEach((s) => {
+    const wc = wordTokens(s).length;
+    const clauses = (s.toLowerCase().match(/\b(and|but|while|which|because|although|whereas)\b/g) ?? []).length;
+    if (wc > 32 && clauses >= 2) {
+      const idx = body.indexOf(s);
+      push("rhythm", "medium", `Overloaded sentence (${wc} words, ${clauses + 1} clauses). Split after the second idea; the tail is doing separate work.`, s.slice(0, 60) + "…", "", idx);
+    }
+  });
+  // Repetitive openings: three consecutive sentences starting with the same word.
+  for (let i = 2; i < sentences.length; i++) {
+    const a = sentences[i - 2].split(" ")[0]?.toLowerCase();
+    const b = sentences[i - 1].split(" ")[0]?.toLowerCase();
+    const c = sentences[i].split(" ")[0]?.toLowerCase();
+    if (a && a === b && b === c && a.length > 2) {
+      const idx = body.indexOf(sentences[i]);
+      push("rhythm", "low", `Repetitive opening. Three consecutive sentences begin with "${sentences[i].split(" ")[0]}" — vary the entry point.`, sentences[i].slice(0, 50) + "…", "", idx);
+      i += 2;
+    }
+  }
+  // Monotonous rhythm across the document.
+  if (cv < 0.35 && sentences.length >= 6) {
+    push("rhythm", "medium", "Monotonous rhythm. Sentence lengths barely vary; alternate short and long sentences deliberately.", "sentence rhythm", "", 0);
+  }
+  // Journalist lens: claims stated as fact without attribution.
+  if (mode === "journalist") {
+    sentences.forEach((s) => {
+      if (/\b(proves?|causes?|guarantees?|leads to)\b/i.test(s) && !/\([A-Z][A-Za-z-]+, \d{4}\)/.test(s) && !/\b(according to|researchers|study|report)\b/i.test(s)) {
+        const idx = body.indexOf(s);
+        push("clarity", "medium", "Unsupported assertion. Attribute the claim to a source or soften the verb (\"suggests\").", s.slice(0, 60) + "…", "", idx);
+      }
+    });
+  }
+  // Creative lens: long exposition blocks without dialogue or scene movement.
+  if (mode === "creative") {
+    paragraphs.forEach((p) => {
+      const wc = wordTokens(p).length;
+      if (wc > 120 && !/["“”]/.test(p)) {
+        const idx = body.indexOf(p);
+        push("rhythm", "low", "Long unbroken exposition block. Consider breaking it with dialogue, action or a scene beat.", p.slice(0, 50) + "…", "", idx);
+      }
+    });
+  }
+  return out;
 }
 
 // Enrich composite scores once research module has run its checks.

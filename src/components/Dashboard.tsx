@@ -20,6 +20,8 @@ export default function Dashboard({ app }: { app: AppCtx }) {
     { label: "Research", value: scores.researchQuality, note: r.identifiers.length + " identifiers" },
     { label: "Consistency", value: scores.consistency, note: "¶ ±" + (100 - a.paragraphConsistency) },
     { label: "Vocabulary", value: scores.vocabulary, note: "TTR " + Math.round(a.ttr * 100) + "%" },
+    { label: "Clarity", value: scores.clarity, note: a.issues.filter((i) => i.kind === "clarity").length + " clarity findings" },
+    { label: "Sentences", value: scores.sentenceQuality, note: "rhythm + variety" },
   ];
 
   const findings = [

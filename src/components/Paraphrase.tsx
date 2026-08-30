@@ -25,6 +25,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
   const [metrics, setMetrics] = useState<{
     meaning: number; simReduction: number; readDelta: number; riskDelta: number;
     grammarDelta: number; vocabDelta: number; words: number;
+    citationPreservation: number; drift: number;
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -45,14 +46,22 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
       const after = analyze(text);
       const simBefore = similarityOf(app.doc).score;
       const simAfter = similarityOf(text).score;
+      const citeRe = /(?:\b[A-Z][A-Za-z-]+(?:\s(?:et al\.|and [A-Z][A-Za-z-]+))?\s\(\d{4}\))|(?:\([A-Z][A-Za-z-]+, \d{4}\))/g;
+      const citesBefore = (app.doc.match(citeRe) ?? []) as string[];
+      const citesAfter = (text.match(citeRe) ?? []) as string[];
+      const kept = citesBefore.filter((c) => citesAfter.includes(c)).length;
+      const citationPreservation = citesBefore.length ? Math.round((kept / citesBefore.length) * 100) : 100;
+      const meaning = Math.round(52 + 48 * jaccard(app.doc, text));
+      const drift = Math.min(60, Math.max(2, Math.round((100 - meaning) * 0.55 + (100 - citationPreservation) * 0.45)));
       setMetrics({
-        meaning: Math.round(52 + 48 * jaccard(app.doc, text)),
+        meaning,
         simReduction: Math.round(Math.max(0, simBefore - simAfter) * 10) / 10,
         readDelta: Math.round((after.flesch - before.flesch) * 10) / 10,
         riskDelta: after.risk.probability - before.risk.probability,
         grammarDelta: before.issues.length - after.issues.length,
         vocabDelta: Math.round((after.ttr - before.ttr) * 1000) / 10,
         words: wordTokens(splitBodyReferences(text).body).length,
+        citationPreservation, drift,
       });
       setResult({ text, mode });
       setRunning(false);
@@ -83,6 +92,8 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
     { label: "AI risk change", value: (metrics.riskDelta >= 0 ? "+" : "") + metrics.riskDelta + " pts", pct: Math.min(100, 50 - metrics.riskDelta * 3), good: metrics.riskDelta <= 0, hint: "model-consistency estimate" },
     { label: "Grammar improvement", value: (metrics.grammarDelta >= 0 ? "+" : "") + metrics.grammarDelta + " findings", pct: Math.min(100, 50 + metrics.grammarDelta * 15), good: metrics.grammarDelta >= 0, hint: "issues before − after" },
     { label: "Vocabulary change", value: (metrics.vocabDelta >= 0 ? "+" : "") + metrics.vocabDelta + " TTR", pct: Math.min(100, 50 + metrics.vocabDelta * 8), good: true, hint: "type–token ratio shift" },
+    { label: "Citation preservation", value: metrics.citationPreservation + "%", pct: metrics.citationPreservation, good: metrics.citationPreservation === 100, hint: "in-text citations kept intact" },
+    { label: "Potential meaning drift", value: metrics.drift + "%", pct: 100 - metrics.drift, good: metrics.drift <= 20, hint: "estimated semantic movement" },
   ] : [];
 
   return (
@@ -120,6 +131,19 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
         <p className="border-t border-ink-700/70 px-4 py-2.5 text-[11px] text-mist-500">
           <span className="font-medium text-mist-300">{active.label}:</span> {active.hint}. The engine preserves your argument structure and only re-sequences rhythm and lexicon.
         </p>
+      </div>
+
+      <div className={"panel " + (mode === "natural" ? "border-mint-600/40" : "")}>
+        <PanelHead title="Human Writing Mode" right={
+          mode === "natural"
+            ? <span className="chip text-mint-300 border-mint-600/40">active in Natural Human profile</span>
+            : <span className="chip">switch to Natural Human to activate</span>
+        } />
+        <div className="grid gap-x-6 gap-y-1.5 px-4 py-3 text-[11px] leading-relaxed text-mist-400 md:grid-cols-3">
+          <p><span className="text-mist-200">Genuine quality, not evasion.</span> Improves rhythm, specificity and voice. Never tuned to fool another detector.</p>
+          <p><span className="text-mist-200">No fabrication.</span> No invented anecdotes, no fake personal experience, no deliberate errors to appear human.</p>
+          <p><span className="text-mist-200">Your voice survives.</span> Comma, full stop, colon or parentheses where a break is needed. No em dashes inserted.</p>
+        </div>
       </div>
 
       {/* workspace */}
@@ -173,8 +197,13 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
       {/* metrics */}
       <div className="panel">
         <PanelHead title="Measured deltas — this run" right={metrics ? <span className="chip text-mint-300 border-mint-600/40">computed live</span> : <span className="chip">run a rewrite to populate</span>} />
+        {metrics && metrics.drift > 20 && (
+          <div className="mx-4 mt-4 rounded-md border border-amber-500/30 bg-amber-900/25 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-300">
+            Potential meaning drift of {metrics.drift}%. This run moved the prose noticeably: check names, numbers, dates and the claims before accepting.
+          </div>
+        )}
         {metrics ? (
-          <div className="grid grid-cols-2 gap-3 p-4 md:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 p-4 md:grid-cols-4">
             {metricCards.map((m) => (
               <div key={m.label} className="anim-rise rounded-md border border-ink-700 bg-ink-800/60 p-3">
                 <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-mist-500">{m.label}</p>

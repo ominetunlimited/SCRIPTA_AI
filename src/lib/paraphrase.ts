@@ -11,17 +11,19 @@ import {
 import { splitSentences } from "./analysis";
 
 export type RewriteMode =
-  | "academic" | "professional" | "natural" | "concise" | "creative"
+  | "standard" | "academic" | "professional" | "natural" | "concise" | "expanded" | "creative"
   | "journalistic" | "legal" | "technical" | "british" | "american"
   | "simple" | "publication" | "nigerian";
 
 export interface ModeInfo { id: RewriteMode; label: string; hint: string }
 
 export const REWRITE_MODES: ModeInfo[] = [
+  { id: "standard", label: "Standard", hint: "Balanced rewrite: light synonymy, trimmed filler, meaning first" },
   { id: "academic", label: "Academic", hint: "Formal lexicon, no contractions, hedged claims" },
   { id: "professional", label: "Professional", hint: "Clear, direct, workplace register" },
   { id: "natural", label: "Natural Human", hint: "Varied rhythm, contractions, no em dashes" },
   { id: "concise", label: "Concise", hint: "Strip filler and redundancy" },
+  { id: "expanded", label: "Expanded", hint: "Elaborate connectives and qualifiers without inventing claims" },
   { id: "creative", label: "Creative", hint: "Stronger verbs, textured phrasing" },
   { id: "journalistic", label: "Journalistic", hint: "Short leads, active voice bias" },
   { id: "legal", label: "Legal", hint: "Shall-forms, expansions, precision" },
@@ -97,6 +99,20 @@ export function rewriteBody(body: string, mode: RewriteMode, seed: number): stri
   for (let i = 0; i < sentences.length; i++) {
     let s = sentences[i];
     switch (mode) {
+      case "standard":
+        s = stripFillers(s);
+        s = swapLexicon(s, i % 2 ? SYN_FORMAL : SYN_PLAIN, seed + i);
+        break;
+      case "expanded": {
+        s = applyPairs(s, EXPANSIONS);
+        s = swapLexicon(s, SYN_FORMAL, seed + i);
+        // Elaborate the connective, never the claim.
+        s = s.replace(/^([A-Z][a-z]+), /, (m) => m);
+        if (i > 0 && !/^(however|moreover|therefore|consequently|furthermore|in addition)/i.test(s) && s.split(" ").length < 24 && (seed + i) % 3 === 0) {
+          s = "In other words, " + s.replace(/^(\w)/, (c) => c.toLowerCase());
+        }
+        break;
+      }
       case "academic":
         s = applyPairs(s, EXPANSIONS);
         s = swapLexicon(s, SYN_FORMAL, seed + i);

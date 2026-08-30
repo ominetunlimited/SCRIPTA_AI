@@ -1,5 +1,47 @@
 @import "tailwindcss";
 
+/* Inline reading-view marks (subtle, per severity) */
+.mark-issue {
+  border-radius: 2px;
+  padding: 0 1px;
+  cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  background: transparent;
+}
+.mark-high { text-decoration-color: rgba(227, 98, 80, 0.85); }
+.mark-high:hover { background: rgba(227, 98, 80, 0.14); }
+.mark-medium { text-decoration-color: rgba(229, 166, 60, 0.85); }
+.mark-medium:hover { background: rgba(229, 166, 60, 0.14); }
+.mark-low { text-decoration-color: rgba(66, 184, 214, 0.8); }
+.mark-low:hover { background: rgba(66, 184, 214, 0.12); }
+
+/* Amber action variant (critical repair) */
+.btn-amber {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(229, 166, 60, 0.5);
+  background: linear-gradient(180deg, rgba(229, 166, 60, 0.18), rgba(229, 166, 60, 0.08));
+  padding: 7px 13px;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f6be5c;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.btn-amber:hover {
+  border-color: rgba(229, 166, 60, 0.85);
+  box-shadow: 0 0 20px -8px rgba(229, 166, 60, 0.7);
+  color: #ffd28a;
+}
+
 @theme {
   --font-display: "Space Grotesk", "IBM Plex Sans", sans-serif;
   --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;

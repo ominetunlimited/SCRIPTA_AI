@@ -1,55 +1,33 @@
 import type { Analysis } from "./lib/analysis";
 import type { ResearchReport } from "./lib/research";
-import type { Toast } from "./components/ui";
 
 export type ModuleId =
-  | "dashboard" | "editor" | "risk" | "originality"
-  | "research" | "paraphrase" | "assistant";
+  | "dashboard" | "editor" | "risk" | "originality" | "research"
+  | "fingerprint" | "paraphrase" | "assistant" | "anywhere";
 
-export interface Version {
-  id: number;
-  label: string;
-  at: number;
-  words: number;
-  text: string;
-}
-
-export interface AuditEntry {
-  at: number;
-  actor: "user" | "engine" | "system";
-  text: string;
-}
-
-export interface ScanState {
-  running: boolean;
-  step: number; // 0..6
-  lastRun: number | null;
-}
-
-export const ENGINE_NAMES = [
-  "Writing Intelligence",
-  "AI Risk Analysis",
-  "Plagiarism Intelligence",
-  "Research Intelligence",
-  "Natural Human Writing",
-  "Assistant Index",
-];
+export type WritingMode = "general" | "academic" | "creative" | "journalist";
 
 export interface Settings {
-  threshold: number;       // originality flag threshold (%)
+  threshold: number;
   dialect: "british" | "american";
-  showCI: boolean;         // show confidence intervals on risk panel
+  showCI: boolean;
+  writingMode: WritingMode;
 }
+
+export interface Version { id: number; label: string; at: number; words: number; text: string }
+export interface AuditEntry { at: number; actor: "user" | "engine" | "system"; text: string }
+
+export interface ScanState { running: boolean; step: number; lastRun: number | null }
 
 export interface AppCtx {
   doc: string;
-  setDoc: (next: string, audit?: string) => void;
+  setDoc: (next: string, auditMsg?: string) => void;
   title: string;
   setTitle: (t: string) => void;
   module: ModuleId;
   nav: (m: ModuleId) => void;
   online: boolean;
-  setOnline: (v: boolean) => void;
+  setOnline: (b: boolean) => void;
   settings: Settings;
   setSettings: (s: Settings) => void;
   versions: Version[];
@@ -57,24 +35,30 @@ export interface AppCtx {
   restore: (v: Version) => void;
   audit: AuditEntry[];
   log: (actor: AuditEntry["actor"], text: string) => void;
-  toasts: Toast[];
-  toast: (msg: string, kind?: Toast["kind"]) => void;
+  toasts: ToastMsg[];
+  toast: (msg: string, kind?: ToastMsg["kind"]) => void;
   dismissToast: (id: number) => void;
   scan: ScanState;
   runScan: () => void;
   analysis: Analysis;
   research: ResearchReport;
   settingsOpen: boolean;
-  setSettingsOpen: (v: boolean) => void;
+  setSettingsOpen: (b: boolean) => void;
 }
 
+export interface ToastMsg { id: number; msg: string; kind: "ok" | "warn" | "err" }
+
+// The thirteen scan passes of a unified SCRIPTA SCAN.
+export const ENGINE_NAMES = [
+  "Grammar", "Syntax", "Clarity", "Readability", "Originality", "AI Risk",
+  "Authorship", "Citations", "References", "Style", "Repetition", "Fact-check", "Research",
+];
+
 export function timeAgo(ts: number): string {
-  const s = Math.floor((Date.now() - ts) / 1000);
-  if (s < 5) return "just now";
-  if (s < 60) return s + "s ago";
-  const m = Math.floor(s / 60);
-  if (m < 60) return m + "m ago";
-  const h = Math.floor(m / 60);
-  if (h < 24) return h + "h ago";
-  return Math.floor(h / 24) + "d ago";
+  const d = Date.now() - ts;
+  if (d < 8_000) return "just now";
+  if (d < 60_000) return Math.floor(d / 1000) + "s ago";
+  if (d < 3_600_000) return Math.floor(d / 60_000) + "m ago";
+  if (d < 86_400_000) return Math.floor(d / 3_600_000) + "h ago";
+  return Math.floor(d / 86_400_000) + "d ago";
 }

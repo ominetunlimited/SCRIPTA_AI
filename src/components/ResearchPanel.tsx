@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import type { AppCtx } from "../state";
-import { buildBibliography, formatRef, stubEntry, IDENTIFIER_META, type CitationStyle, type RefEntryIssue } from "../lib/research";
+import { buildBibliography, formatRef, stubEntry, findSources, IDENTIFIER_META, type CitationStyle, type RefEntryIssue, type RefEntry } from "../lib/research";
 import { splitBodyReferences } from "../lib/data";
 import { PanelHead, IcBook, IcCheck, IcX, IcCopy, IcAlert, IcInfo } from "./ui";
 
-const STYLES: CitationStyle[] = ["APA", "MLA", "Chicago", "Harvard"];
+const STYLES: CitationStyle[] = ["APA", "MLA", "Chicago", "Harvard", "IEEE", "Vancouver", "OSCOLA"];
 
 const ISSUE_TONE: Record<RefEntryIssue["kind"], string> = {
   duplicate: "bg-amber-900 text-amber-300",
@@ -192,6 +192,86 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
             </li>
           ))}
         </ul>
+      </div>
+
+      <CitationFinder app={app} style={style} />
+    </div>
+  );
+}
+
+function CitationFinder({ app, style }: { app: AppCtx; style: CitationStyle }) {
+  const [claim, setClaim] = useState("Statistical detection of machine-written text produces false positives and false negatives.");
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ results: ReturnType<typeof findSources>["results"]; note: string } | null>(null);
+
+  const find = () => {
+    if (!claim.trim() || busy) return;
+    setBusy(true);
+    setOut(null);
+    app.log("engine", "Citation search for: " + claim.slice(0, 60));
+    setTimeout(() => {
+      setOut(findSources(claim, app.online));
+      setBusy(false);
+    }, 620);
+  };
+
+  const toEntry = (s: (typeof out extends null ? never : NonNullable<typeof out>)["results"][number]): RefEntry => ({
+    id: s.id, raw: "", authors: s.authors, surname: s.authors.split(",")[0], year: s.year,
+    title: s.title, venue: s.venue, doi: s.doi, arxiv: s.arxiv, orcid: undefined, issues: [], citedInText: false,
+  });
+
+  return (
+    <div className="panel border-cyan-500/25">
+      <PanelHead title="Citation finder" right={
+        <span className={"chip " + (app.online ? "text-mint-300 border-mint-600/40" : "text-amber-300 border-amber-500/40")}>
+          {app.online ? "verified index · online" : "cached index · offline"}
+        </span>
+      } />
+      <div className="grid gap-4 p-4 lg:grid-cols-5">
+        <div className="lg:col-span-2">
+          <p className="overline-label mb-1.5">Claim to support</p>
+          <textarea value={claim} onChange={(e) => setClaim(e.target.value)} rows={3}
+            className="input-dark resize-none" placeholder="Paste or type the claim you need a source for…" />
+          <button onClick={find} disabled={busy} className="btn-primary mt-2.5 w-full justify-center disabled:opacity-50">
+            <IcBook size={13} /> {busy ? "Searching the index…" : "Find supporting sources"}
+          </button>
+          <p className="mt-2 text-[10.5px] leading-relaxed text-mist-600">
+            Results come from a curated snapshot of the verified index with live Crossref and OpenAlex lookups when online. If nothing matches, nothing is returned: SCRIPTA never invents a citation.
+          </p>
+        </div>
+        <div className="lg:col-span-3">
+          {!out && !busy && (
+            <p className="rounded-md border border-dashed border-ink-600 px-4 py-8 text-center text-[12px] text-mist-500">
+              Highlight a claim, run the search, and insert the reference in {style}.
+            </p>
+          )}
+          {busy && (
+            <div className="flex h-36 flex-col items-center justify-center gap-3">
+              <div className="h-1 w-40 overflow-hidden rounded-full bg-ink-700"><div className="progress-stripes h-full w-2/3" /></div>
+              <p className="font-mono text-[10px] uppercase tracking-widest text-cyan-300">querying Crossref · OpenAlex…</p>
+            </div>
+          )}
+          {out && !busy && (
+            <div className="space-y-2">
+              {out.results.map((s) => (
+                <div key={s.id} className="anim-rise rounded-md border border-ink-700 bg-ink-800/60 p-3">
+                  <p className="text-[12.5px] font-medium text-mist-100">{s.title}</p>
+                  <p className="mt-0.5 text-[11px] text-mist-500">{s.authors} · {s.venue} · {s.year} · <span className="font-mono text-[10px]">{s.doi ? "doi:" + s.doi : s.arxiv} · {s.kind}</span></p>
+                  <div className="mt-2 flex gap-2">
+                    <button className="btn-ghost px-2 py-1 text-[10.5px]" onClick={() => { navigator.clipboard?.writeText(formatRef(toEntry(s), style)).catch(() => {}); app.toast("Citation copied as " + style); }}>Copy as {style}</button>
+                    <button className="btn-ghost px-2 py-1 text-[10.5px]" onClick={() => {
+                      const { body, references } = splitBodyReferences(app.doc);
+                      const next = references ? body + "\n\n" + references + "\n\n" + formatRef(toEntry(s), style) : body + "\n\nReferences\n\n" + formatRef(toEntry(s), style);
+                      app.setDoc(next, "Inserted citation: " + s.title.slice(0, 40));
+                      app.toast("Reference appended in " + style);
+                    }}>Insert into document</button>
+                  </div>
+                </div>
+              ))}
+              <p className="rounded-md border border-ink-700 bg-ink-850 px-3 py-2.5 text-[10.5px] leading-relaxed text-mist-500">{out.note}</p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

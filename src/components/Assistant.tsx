@@ -16,7 +16,7 @@ export default function AssistantPanel({ app }: { app: AppCtx }) {
   const [messages, setMessages] = useState<Msg[]>([
     {
       id: 0, role: "assistant", title: "WriteOS Assistant · local model 3.1B",
-      body: "I run on-device, so everything I produce is computed from your actual document — no round-trips, no training on your text.\n\nChoose an action on the left: I can summarise, generate an abstract, hunt unsupported claims, or draft peer-review comments from your live metrics. " + (app.online ? "Fact-checking is available while you stay online." : "You are offline, so fact-checking is paused — local actions all work."),
+      body: "I run on-device, so everything I produce is computed from your actual document. No round-trips, no training on your text.\n\nChoose an action on the left: I can summarise, generate an abstract, hunt unsupported claims, or draft peer-review comments from your live metrics. " + (app.online ? "Fact-checking is available while you stay online." : "You are offline, so fact-checking is paused, but every local action still works."),
     },
   ]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -33,7 +33,9 @@ export default function AssistantPanel({ app }: { app: AppCtx }) {
     setBusy(label);
     setMessages((m) => [...m, { id: mid++, role: "user", body: label }]);
     setTimeout(() => {
-      const res = runAction(id, app.doc, app.analysis, app.online);
+      const raw = runAction(id, app.doc, app.analysis, app.online);
+      // The default writing system never emits em dashes; colons carry the break.
+      const res = { title: raw.title.replace(/ — /g, ": "), body: raw.body.replace(/ — /g, ": ") };
       setMessages((m) => [...m, { id: mid++, role: "assistant", title: res.title, body: res.body }]);
       setBusy(null);
       app.log("engine", "Assistant action: " + label);
