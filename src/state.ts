@@ -3,7 +3,8 @@ import type { ResearchReport } from "./lib/research";
 
 export type ModuleId =
   | "dashboard" | "editor" | "risk" | "originality" | "research"
-  | "fingerprint" | "sentences" | "paraphrase" | "assistant" | "anywhere";
+  | "fingerprint" | "sentences" | "paraphrase" | "assistant" | "anywhere"
+  | "resources";
 
 export type WritingMode = "general" | "academic" | "creative" | "journalist";
 

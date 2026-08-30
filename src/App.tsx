@@ -17,6 +17,7 @@ import Sentences from "./components/Sentences";
 import Paraphrase from "./components/Paraphrase";
 import AssistantPanel from "./components/Assistant";
 import Anywhere from "./components/Anywhere";
+import Resources from "./components/Resources";
 
 let toastId = 1;
 let versionId = 1;
@@ -177,6 +178,7 @@ export default function App() {
           {module === "paraphrase" && <Paraphrase app={app} />}
           {module === "assistant" && <AssistantPanel app={app} />}
           {module === "anywhere" && <Anywhere app={app} />}
+          {module === "resources" && <Resources app={app} />}
         </div>
       </Shell>
       <ToastHost toasts={toasts} dismiss={dismissToast} />

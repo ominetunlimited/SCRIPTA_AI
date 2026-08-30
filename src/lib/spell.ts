@@ -253,6 +253,48 @@ export function isKnownWord(raw: string): boolean {
   return isLexiconWord(w);
 }
 
+// ---- resource health: real counts + runtime checksum (§44) ------------------
+const wordsOf = (block: string) => block.split(/\s+/).filter((w) => w.length > 1).length;
+
+export interface LexiconStats {
+  total: number;
+  core: number;
+  common: number;
+  enGb: number;
+  enUs: number;
+  domain: number;
+  names: number;
+}
+export function lexiconStats(): LexiconStats {
+  return {
+    total: fullLexicon().size,
+    core: CORE_VOCAB.size,
+    common: wordsOf(COMMON_BASE),
+    enGb: wordsOf(EN_GB),
+    enUs: wordsOf(EN_US),
+    domain: wordsOf(DOMAIN),
+    names: wordsOf(NAMES),
+  };
+}
+
+// FNV-1a over the sorted lexicon — a real, verifiable fingerprint of the
+// bundled dictionary (recomputed on demand, cheap for ~15k entries).
+let _checksum: string | null = null;
+export function lexiconChecksum(): string {
+  if (_checksum) return _checksum;
+  const words = [...fullLexicon()].sort();
+  let h = 0x811c9dc5;
+  for (const w of words) {
+    for (let i = 0; i < w.length; i++) {
+      h ^= w.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    h ^= 0x20; // separator
+  }
+  _checksum = "fnv1a:" + h.toString(16).padStart(8, "0");
+  return _checksum;
+}
+
 // ---------------------------------------------------------------------------
 // Token classification — unknown ≠ wrong (§10, §43, §44).
 // Returns a category + confidence so the UI can grade severity instead of
@@ -291,7 +333,7 @@ export function classifyToken(
   }
 
   // Not in any layer. Decide: typo vs unfamiliar.
-  const suggestions = suggestFor(raw, 4);
+  const suggestions = suggestFor(raw, 4, opts.dialect ?? "british");
   const best = suggestions[0] ?? "";
   const startsCapital = /^[A-Z]/.test(original);
   const hasClose = best !== "" && damerau(w, best, 2) <= (w.length <= 5 ? 1 : 2);
@@ -359,18 +401,27 @@ function damerau(a: string, b: string, cap: number): number {
   return at(la, lb);
 }
 
-export function suggestFor(raw: string, max = 4): string[] {
+let _gb: Set<string> | null = null;
+let _us: Set<string> | null = null;
+const gbSet = (): Set<string> => (_gb ??= new Set(EN_GB.split(/\s+/).filter((x) => x.length > 1)));
+const usSet = (): Set<string> => (_us ??= new Set(EN_US.split(/\s+/).filter((x) => x.length > 1)));
+
+// Locale-aware ranking (§14): equal-distance candidates are ordered so the
+// spelling that matches the selected English variety wins. `analize` therefore
+// resolves to `analyse` under British and `analyze` under American.
+export function suggestFor(raw: string, max = 4, locale: "british" | "american" = "british"): string[] {
   const w = raw.toLowerCase();
   if (w.length < 3 || w.length > 24) return [];
   const cap = w.length <= 5 ? 1 : 2;
   const bucket = byFirst().get(w[0]) ?? [];
-  const scored: { word: string; dist: number }[] = [];
+  const localeSet = locale === "british" ? gbSet() : usSet();
+  const scored: { word: string; dist: number; localeHit: number }[] = [];
   for (const c of bucket) {
     if (Math.abs(c.length - w.length) > cap) continue;
     const dist = damerau(w, c, cap);
-    if (dist <= cap) scored.push({ word: c, dist });
+    if (dist <= cap) scored.push({ word: c, dist, localeHit: localeSet.has(c) ? 1 : 0 });
   }
-  scored.sort((a, b) => a.dist - b.dist);
+  scored.sort((a, b) => a.dist - b.dist || b.localeHit - a.localeHit);
   return scored.slice(0, max).map((s) => s.word);
 }
 

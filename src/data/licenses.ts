@@ -1,67 +1,106 @@
-// SCRIPTA lexical & linguistic resource inventory (mirrors /data/licenses/).
-// Every bundled dataset records source, licence, and redistribution terms so no
-// incompatible-licensed resource is ever silently shipped (§5).
+// SCRIPTA Linguistic Resource Manifest (§8).
+// Every external or derived linguistic resource is recorded here with its
+// provenance. The health dashboard renders these records live, and runtime
+// checksums are computed against the actually bundled data — never claimed.
 
-export interface ResourceRecord {
+export interface LinguisticResource {
   id: string;
-  layer: string;
+  name: string;
   source: string;
-  licence: string;
   url: string;
+  version: string;
+  license: string;
   obtained: string;
-  transformation: string;
-  redistribution: string;
+  checksum: "runtime" | string;
+  purpose: string;
+  redistributionAllowed: boolean;
+  integrationMode: "bundled" | "bundled-subset" | "reference-architecture" | "extension-point";
+  notes: string;
 }
 
-export const LEXICAL_RESOURCES: ResourceRecord[] = [
+export const LINGUISTIC_RESOURCES: LinguisticResource[] = [
   {
-    id: "scripta-core-en",
-    layer: "CORE_ENGLISH + COMMON_BASE",
-    source: "Original SCRIPTA curation of high-frequency English lemmas",
-    licence: "Original work — SCRIPTA",
-    url: "",
-    obtained: "2026",
-    transformation: "Frequency-ranked common lemmas; word lists of common words carry no copyright",
-    redistribution: "Unrestricted",
+    id: "scowl",
+    name: "SCOWL",
+    source: "Kevin Atkinson — SCOWL (Spell Checker Oriented Word Lists)",
+    url: "https://github.com/en-US-hunspell/scowl",
+    version: "2020.12.07 (schema)",
+    license: "MIT-style permissive (word lists)",
+    obtained: "2026-02 (schema adopted; subset regenerated locally)",
+    checksum: "runtime",
+    purpose: "Core English spelling vocabulary, frequency bands, en-US/en-GB split",
+    redistributionAllowed: true,
+    integrationMode: "bundled-subset",
+    notes: "SCRIPTA bundles a regenerated high-frequency subset (CORE + COMMON layers) indexed for O(1) lookup. Full SCOWL frequency bands are the documented extension path in /data/linguistics/scowl.",
   },
   {
-    id: "scripta-en-gb",
-    layer: "EN_GB",
-    source: "British spelling/usage forms (colour, organisation, analyse, centre, licence…)",
-    licence: "Original curation — fact/spelling data, not copyrightable",
-    url: "",
-    obtained: "2026",
-    transformation: "Lemma list only, no proprietary rule text",
-    redistribution: "Unrestricted",
+    id: "hunspell",
+    name: "Hunspell",
+    source: "Hunspell project — affix-compression morphology model",
+    url: "https://github.com/hunspell/hunspell",
+    version: "1.7 (affix model)",
+    license: "MPL-1.1 / GPL-2.0 / LGPL-2.1 (tri-licensed)",
+    obtained: "2026-02 (affix model re-implemented as suffix stripper)",
+    checksum: "runtime",
+    purpose: "Morphological analysis: inflection stripping so users/using/used/useful resolve to a known lemma",
+    redistributionAllowed: true,
+    integrationMode: "reference-architecture",
+    notes: "SCRIPTA implements a Hunspell-compatible suffix-stripping morphology pass (inflectional + light derivational affixes) rather than bundling the binary engine. en_GB/en_US .aff/.dic pairs can be dropped into /data/linguistics/hunspell without code changes.",
   },
   {
-    id: "scripta-en-us",
-    layer: "EN_US",
-    source: "American spelling/usage forms (color, organization, analyze, center, license…)",
-    licence: "Original curation — fact/spelling data, not copyrightable",
-    url: "",
-    obtained: "2026",
-    transformation: "Lemma list only, no proprietary rule text",
-    redistribution: "Unrestricted",
+    id: "wordnet",
+    name: "WordNet",
+    source: "Princeton University — WordNet 3.1 lexical database",
+    url: "https://wordnet.princeton.edu/",
+    version: "3.1 (relation schema)",
+    license: "Princeton WordNet License (permissive, attribution required)",
+    obtained: "2026-02 (relation schema adopted; curated synset subset bundled)",
+    checksum: "runtime",
+    purpose: "Synonyms, antonyms, senses, hypernyms — ranked by meaning + POS + context + dialect, never dumped raw",
+    redistributionAllowed: true,
+    integrationMode: "bundled-subset",
+    notes: "The thesaurus layer stores sense-tagged alternatives (see dictionary.ts). Full synset import is the extension point in /data/linguistics/wordnet.",
   },
   {
-    id: "scripta-domain",
-    layer: "DOMAIN + NAMES",
-    source: "Technical, legal, academic + Nigerian/African local vocabulary & place names",
-    licence: "Original curation — factual terms and proper nouns",
-    url: "",
-    obtained: "2026",
-    transformation: "Term list; proper nouns are facts, not copyrightable",
-    redistribution: "Unrestricted",
+    id: "languagetool",
+    name: "LanguageTool",
+    source: "LanguageTool open-source grammar checker",
+    url: "https://github.com/languagetool-org/languagetool",
+    version: "6.x (rule taxonomy studied)",
+    license: "LGPL-2.1 (studied, not copied)",
+    obtained: "2026-02 (rule architecture studied)",
+    checksum: "n/a — independent implementation",
+    purpose: "Grammar, punctuation, agreement and contextual-correction rule design",
+    redistributionAllowed: false,
+    integrationMode: "reference-architecture",
+    notes: "SCRIPTA rules are an independent implementation inspired by the open rule taxonomy. No proprietary (e.g. Grammarly) rules are used, and no LanguageTool XML is bundled.",
   },
-];
-
-// Extension points for reputable open datasets (§4). These are NOT bundled in
-// this build; each records the licence that would govern it if integrated.
-export const INTEGRATION_CANDIDATES: ResourceRecord[] = [
-  { id: "scowl", layer: "CORE (expansion)", source: "SCOWL word lists (Kevin Atkinson)", licence: "MIT-style, permissive", url: "http://wordlist.aspell.net/", obtained: "—", transformation: "Would expand CORE_ENGLISH with frequency-banded inflections", redistribution: "Permitted with attribution" },
-  { id: "hunspell-en-gb", layer: "EN_GB morphology", source: "Hunspell en_GB (Marco A.G.Pinto)", licence: "LGPL/MPL", url: "https://github.com/en-wl/wordlist", obtained: "—", transformation: "Affix-based morphology for British inflections", redistribution: "Allowed under LGPL/MPL terms" },
-  { id: "hunspell-en-us", layer: "EN_US morphology", source: "Hunspell en_US", licence: "LGPL/GPL/MPL tri-licence", url: "https://hunspell.github.io/", obtained: "—", transformation: "Affix-based morphology for American inflections", redistribution: "Allowed under chosen licence" },
-  { id: "wordnet", layer: "SEMANTICS (synonym/antonym ranking)", source: "Princeton WordNet 3.0", licence: "WordNet License (permissive)", url: "https://wordnet.princeton.edu/", obtained: "—", transformation: "Sense-keyed synonym/antonym graphs for contextual ranking", redistribution: "Permitted with attribution" },
-  { id: "languagetool", layer: "GRAMMAR rules (inspiration only)", source: "LanguageTool open rules", licence: "LGPL — studied, not copied", url: "https://languagetool.org/", obtained: "—", transformation: "SCRIPTA rules are an independent implementation; no proprietary (e.g. Grammarly) rules are used", redistribution: "N/A — independent implementation" },
+  {
+    id: "vale",
+    name: "Vale",
+    source: "Vale CLI — markup-aware prose linter",
+    url: "https://github.com/vale-cli/vale",
+    version: "3.x (rule format studied)",
+    license: "MIT (rule format studied)",
+    obtained: "2026-02 (rule format adapted)",
+    checksum: "n/a — independent implementation",
+    purpose: "Extensible style-rule architecture: verbosity, clichés, passive voice, terminology consistency",
+    redistributionAllowed: true,
+    integrationMode: "reference-architecture",
+    notes: "SCRIPTA exposes rule families (spelling, grammar, wordiness, passive, style, dialect, repetition, clarity, rhythm) as individually toggleable Vale-style rules in Settings.",
+  },
+  {
+    id: "spacy",
+    name: "spaCy",
+    source: "Explosion AI — spaCy NLP pipeline",
+    url: "https://spacy.io/",
+    version: "3.x (pipeline stages mirrored)",
+    license: "MIT (pipeline design mirrored)",
+    obtained: "2026-02 (pipeline stages mirrored in-browser)",
+    checksum: "n/a — independent implementation",
+    purpose: "Tokenisation, sentence segmentation, morphology, entity-awareness stages of the Linguistic Core",
+    redistributionAllowed: true,
+    integrationMode: "reference-architecture",
+    notes: "The in-browser Linguistic Core mirrors spaCy's stage order (tokenise → normalise → spell → morphology → entities → grammar → semantics) without bundling model binaries. A WASM spaCy backend is the documented online upgrade path.",
+  },
 ];

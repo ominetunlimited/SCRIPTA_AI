@@ -35,6 +35,12 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Re
       { id: "anywhere", label: "SCRIPTA Anywhere", icon: <IcGlobe size={15} /> },
     ],
   },
+  {
+    group: "System",
+    items: [
+      { id: "resources", label: "Linguistic Resources", icon: <IcGear size={15} /> },
+    ],
+  },
 ];
 
 const MODES: { id: WritingMode; label: string }[] = [
