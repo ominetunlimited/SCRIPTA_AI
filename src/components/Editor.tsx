@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
 import type { Issue } from "../lib/analysis";
 import { rewriteSentences } from "../lib/paraphrase";
 import { lookupLocal, sensesOf, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
+import { suggestFor } from "../lib/spell";
 import { SYN_FORMAL, SYN_PLAIN } from "../lib/data";
 import { PanelHead, IcPen, IcCheck, IcRestore, IcClock, IcSearch, IcLayers, IcX, SevDot } from "./ui";
 
@@ -14,7 +15,7 @@ const KIND_LABEL: Record<Issue["kind"], string> = {
 };
 
 const KIND_WHY: Record<Issue["kind"], string> = {
-  spelling: "Misspellings undermine credibility and can distract a reader from the argument.",
+  spelling: "Misspellings undermine credibility and distract the reader from the argument.",
   grammar: "Grammar faults interrupt reading and may change the intended meaning.",
   wordiness: "Extra words dilute the point; tight prose carries more authority.",
   passive: "Overused passive voice hides who is acting and slows the sentence down.",
@@ -30,7 +31,8 @@ const isSafe = (i: Issue) =>
   i.kind === "spelling" ||
   (i.replacement !== "" && ["Repeated word.", "Duplicated article.", "Multiple consecutive spaces.", "Duplicated terminal punctuation.", "Space before punctuation."].includes(i.message));
 
-interface Popover { word: string; x: number; y: number }
+interface Popover { word: string }
+interface CtxMenu { x: number; y: number; word: string; issue: Issue | null }
 
 export default function Editor({ app }: { app: AppCtx }) {
   const [tab, setTab] = useState<"issues" | "patterns" | "changes" | "versions">("issues");
@@ -40,29 +42,73 @@ export default function Editor({ app }: { app: AppCtx }) {
   const [findOpen, setFindOpen] = useState(false);
   const [confirmAuto, setConfirmAuto] = useState(false);
   const [pop, setPop] = useState<Popover | null>(null);
+  const [ctx, setCtx] = useState<CtxMenu | null>(null);
+  const [ignored, setIgnored] = useState<Set<string>>(new Set());
+  const [activeIssue, setActiveIssue] = useState<string | null>(null);
+  const [allNext, setAllNext] = useState(false);
   const [patternModal, setPatternModal] = useState<{ index: number; before: string; after: string } | null>(null);
+
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
 
   const a = app.analysis;
   const issues = a.issues;
-  const autoFixable = issues.filter((i) => i.replacement !== "");
-  const safeFixable = issues.filter(isSafe);
+  const visibleIssues = useMemo(
+    () => issues.filter((i) => !ignored.has(i.kind + ":" + i.match)),
+    [issues, ignored],
+  );
+  const autoFixable = visibleIssues.filter((i) => i.replacement !== "");
+  const safeFixable = visibleIssues.filter(isSafe);
 
   const groups = useMemo(() => {
     const g = new Map<string, Issue[]>();
-    for (const i of issues) (g.get(i.kind) ?? []).push(i);
+    for (const i of visibleIssues) {
+      const arr = g.get(i.kind);
+      if (arr) arr.push(i);
+      else g.set(i.kind, [i]);
+    }
     return [...g.entries()];
-  }, [issues]);
+  }, [visibleIssues]);
+
+  // ---- live in-text marks (red/amber/cyan squiggles under the caret) -------
+  const marks = useMemo(() => {
+    const located = visibleIssues
+      .filter((i) => i.match && i.match.length > 0)
+      .map((i) => {
+        const at = app.doc.indexOf(i.match, Math.max(0, i.index - 40));
+        return at === -1 ? null : { at, len: i.match.length, issue: i };
+      })
+      .filter((x): x is { at: number; len: number; issue: Issue } => x !== null)
+      .sort((x, y) => x.at - y.at);
+    const segs: { text: string; issue?: Issue; at: number }[] = [];
+    let pos = 0;
+    for (const s of located) {
+      if (s.at < pos) continue; // never overlap marks
+      if (s.at > pos) segs.push({ text: app.doc.slice(pos, s.at), at: pos });
+      segs.push({ text: app.doc.slice(s.at, s.at + s.len), issue: s.issue, at: s.at });
+      pos = s.at + s.len;
+    }
+    segs.push({ text: app.doc.slice(pos), at: pos });
+    return segs;
+  }, [app.doc, visibleIssues]);
+
+  const issueAtPos = (p: number): Issue | null => {
+    for (const s of marks) {
+      if (s.issue && p >= s.at && p <= s.at + s.text.length) return s.issue;
+    }
+    return null;
+  };
 
   // ---- single fix ----------------------------------------------------------
-  const locate = (issue: Issue): number => app.doc.indexOf(issue.match, Math.max(0, issue.index - 30));
-  const applyIssue = (issue: Issue) => {
-    const idx = locate(issue);
+  const applyIssue = (issue: Issue, override?: string) => {
+    const idx = app.doc.indexOf(issue.match, Math.max(0, issue.index - 30));
     if (idx === -1 || !issue.match) { app.toast("Text changed since analysis. Findings will refresh.", "warn"); return; }
+    const replacement = override ?? issue.replacement;
     const before = app.doc;
-    const after = before.slice(0, idx) + issue.replacement + before.slice(idx + issue.match.length);
-    app.recordChange({ engine: "writing", operation: "Fix: " + issue.message, reason: KIND_LABEL[issue.kind], before, after });
+    const after = before.slice(0, idx) + replacement + before.slice(idx + issue.match.length);
+    app.recordChange({ engine: "writing", operation: "Fix: " + issue.message, reason: KIND_LABEL[issue.kind] + (override ? " (alternate: " + override + ")" : ""), before, after });
     app.setDoc(after, "Applied fix: " + issue.message);
-    app.toast("Fixed: " + issue.message);
+    app.toast("Fixed: " + (override ?? issue.message));
   };
 
   // ---- batch auto fix -------------------------------------------------------
@@ -70,7 +116,8 @@ export default function Editor({ app }: { app: AppCtx }) {
     let doc = app.doc;
     const before = doc;
     let applied = 0;
-    const sorted = [...autoFixable].sort((x, y) => locate(y) - locate(x));
+    const sorted = [...autoFixable].sort((x, y) =>
+      doc.indexOf(y.match, Math.max(0, y.index - 30)) - doc.indexOf(x.match, Math.max(0, x.index - 30)));
     for (const i of sorted) {
       const idx = doc.indexOf(i.match, Math.max(0, i.index - 30));
       if (idx === -1 || !i.match) continue;
@@ -83,12 +130,12 @@ export default function Editor({ app }: { app: AppCtx }) {
     app.toast(applied + " issues corrected.");
     setConfirmAuto(false);
   };
-
   const runSafeFix = () => {
     let doc = app.doc;
     const before = doc;
     let applied = 0;
-    const sorted = [...safeFixable].sort((x, y) => locate(y) - locate(x));
+    const sorted = [...safeFixable].sort((x, y) =>
+      doc.indexOf(y.match, Math.max(0, y.index - 30)) - doc.indexOf(x.match, Math.max(0, x.index - 30)));
     for (const i of sorted) {
       const idx = doc.indexOf(i.match, Math.max(0, i.index - 30));
       if (idx === -1 || !i.match) continue;
@@ -113,12 +160,59 @@ export default function Editor({ app }: { app: AppCtx }) {
     app.toast("Replaced " + n + " occurrence" + (n === 1 ? "" : "s") + ".");
   };
 
-  // ---- word popover ---------------------------------------------------------
+  // ---- word tools ------------------------------------------------------------
+  const wordAtSelection = (): string => {
+    const ta = taRef.current;
+    if (!ta) return "";
+    let word = app.doc.slice(ta.selectionStart, ta.selectionEnd);
+    if (!word || /\s/.test(word)) {
+      let a = ta.selectionStart, b = ta.selectionStart;
+      while (a > 0 && /[\w'’]/.test(app.doc[a - 1])) a--;
+      while (b < app.doc.length && /[\w'’]/.test(app.doc[b])) b++;
+      word = app.doc.slice(a, b);
+    }
+    return word.replace(/[.,;:!?"'’]+/g, "");
+  };
+
   const onDoubleClick = () => {
-    const sel = window.getSelection();
-    const word = sel?.toString().trim() ?? "";
-    if (!word || /\s/.test(word)) { setPop(null); return; }
-    setPop({ word: word.replace(/[.,;:!?"'’]/g, ""), x: 0, y: 0 });
+    const word = wordAtSelection();
+    if (!word) { setPop(null); return; }
+    setPop({ word });
+    setCtx(null);
+  };
+
+  const onTextClick = () => {
+    const ta = taRef.current;
+    if (!ta) return;
+    if (ta.selectionStart !== ta.selectionEnd) return; // drag-selecting text
+    const hit = issueAtPos(ta.selectionStart);
+    if (hit) {
+      setActiveIssue(hit.id);
+      setTab("issues");
+    } else {
+      setActiveIssue(null);
+    }
+  };
+
+  const onContextMenu = (e: React.MouseEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    const word = wordAtSelection();
+    if (!word) { setCtx(null); return; }
+    const ta = taRef.current!;
+    const issue = issueAtPos(ta.selectionStart);
+    setCtx({
+      x: Math.min(e.clientX, window.innerWidth - 240),
+      y: Math.min(e.clientY, window.innerHeight - 300),
+      word,
+      issue,
+    });
+    setPop(null);
+  };
+
+  const ignoreIssue = (i: Issue) => {
+    setIgnored((s) => new Set(s).add(i.kind + ":" + i.match));
+    setCtx(null);
+    app.toast("Ignored: " + i.message);
   };
 
   const synonymsFor = (w: string): string[] => {
@@ -132,16 +226,20 @@ export default function Editor({ app }: { app: AppCtx }) {
     return [...out].slice(0, 8);
   };
 
-  const replaceWord = (all: boolean, to: string) => {
-    if (!pop) return;
-    const re = new RegExp("\\b" + pop.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", all ? "gi" : "i");
+  const replaceWord = (all: boolean, to: string, word?: string) => {
+    const target = word ?? pop?.word;
+    if (!target) return;
+    const re = new RegExp("\\b" + target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", all ? "gi" : "i");
     const before = app.doc;
-    const after = all ? before.replace(re, to) : before.replace(re, to);
+    const after = before.replace(re, to);
     if (after === before) { app.toast("No match.", "warn"); return; }
-    app.recordChange({ engine: "voice", operation: "Replace word “" + pop.word + "” → “" + to + "”", reason: all ? "Replace all" : "Single replacement", before, after });
-    app.setDoc(after, "Replaced “" + pop.word + "” with “" + to + "”");
-    app.toast("Replaced with “" + to + "”.");
+    const n = all ? before.split(target).length - 1 : 1;
+    app.recordChange({ engine: "voice", operation: "Replace word “" + target + "” → “" + to + "”", reason: all ? "Replace all (" + n + ")" : "Single replacement", before, after });
+    app.setDoc(after, "Replaced “" + target + "” with “" + to + "”");
+    app.toast(all ? "Replaced " + n + " occurrence" + (n === 1 ? "" : "s") + " with “" + to + "”." : "Replaced with “" + to + "”.");
+    setAllNext(false);
     setPop(null);
+    setCtx(null);
   };
 
   // ---- AI pattern implement --------------------------------------------------
@@ -164,11 +262,31 @@ export default function Editor({ app }: { app: AppCtx }) {
     setPatternModal(null);
   };
 
+  // scroll the active issue card into view
+  useEffect(() => {
+    if (!activeIssue) return;
+    const t = setTimeout(() => document.getElementById("issue-" + activeIssue)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 40);
+    return () => clearTimeout(t);
+  }, [activeIssue, tab]);
+
+  // close the context menu on outside click / escape
+  useEffect(() => {
+    if (!ctx) return;
+    const close = () => setCtx(null);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setCtx(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("keydown", esc); };
+  }, [ctx]);
+
   const def = pop ? lookupLocal(pop.word) : null;
   const senses = pop ? sensesOf(pop.word) : null;
   const forms = pop ? wordForms(pop.word) : [];
   const phraseAlt = pop ? PHRASE_ALTS[pop.word.toLowerCase()] : null;
   const ants = pop ? ANTONYMS[pop.word.toLowerCase()] : null;
+
+  const spellingAlts = (i: Issue): string[] =>
+    i.kind === "spelling" && i.match ? suggestFor(i.match).filter((s) => s !== i.replacement?.toLowerCase()).slice(0, 3) : [];
 
   return (
     <div className="flex h-full min-h-0">
@@ -212,7 +330,7 @@ export default function Editor({ app }: { app: AppCtx }) {
           <button className="btn-ghost px-3 py-1.5 text-[12px]" onClick={runSafeFix} disabled={!safeFixable.length}>
             <IcCheck size={12} /> Safe fix
           </button>
-          <span className="hidden text-[10.5px] text-mist-600 sm:inline">Safe fix only touches spelling &amp; punctuation. Everything else stays in manual review.</span>
+          <span className="hidden text-[10.5px] text-mist-600 sm:inline">Safe fix touches spelling &amp; punctuation only. Right-click any word for more actions.</span>
           {confirmAuto && (
             <span className="anim-rise flex items-center gap-2 rounded-md border border-mint-600/50 bg-mint-900/50 px-2.5 py-1.5">
               <span className="text-[11.5px] text-mint-200">{autoFixable.length} issues will be corrected.</span>
@@ -224,14 +342,44 @@ export default function Editor({ app }: { app: AppCtx }) {
 
         {view === "write" ? (
           <div className="paper-sheet relative min-h-0 flex-1 overflow-hidden rounded-lg border border-ink-600">
-            <div className="pointer-events-none absolute left-0 top-0 h-full w-10 border-r border-[rgba(227,98,80,0.25)]" />
+            <div className="pointer-events-none absolute left-0 top-0 z-20 h-full w-10 border-r border-[rgba(227,98,80,0.25)]" />
+            {/* backdrop: identical metrics, renders the live squiggle marks */}
+            <div
+              ref={backdropRef}
+              aria-hidden
+              className="absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-14 py-8 font-sans text-[14.5px] leading-[28px] text-paperink"
+              style={{ scrollbarGutter: "stable" }}
+            >
+              {marks.map((seg, i) =>
+                seg.issue ? (
+                  <mark
+                    key={i}
+                    title={seg.issue.message}
+                    className={"mark-issue mark-" + seg.issue.severity + (activeIssue === seg.issue.id ? " ring-1 ring-coral-400" : "")}
+                  >
+                    {seg.text}
+                  </mark>
+                ) : (
+                  <React.Fragment key={i}>{seg.text}</React.Fragment>
+                ),
+              )}
+              {"\u200b"}
+            </div>
             <textarea
+              ref={taRef}
               value={app.doc}
               onChange={(e) => app.setDoc(e.target.value)}
+              onScroll={(e) => {
+                const b = backdropRef.current;
+                if (b) { b.scrollTop = e.currentTarget.scrollTop; b.scrollLeft = e.currentTarget.scrollLeft; }
+              }}
               onDoubleClick={onDoubleClick}
+              onContextMenu={onContextMenu}
+              onMouseUp={onTextClick}
               spellCheck={false}
-              className="h-full w-full resize-none bg-transparent px-14 py-8 font-sans text-[14.5px] leading-[28px] text-paperink outline-none"
-              placeholder="Begin writing. Double-click any word for synonyms, antonyms and replacements."
+              style={{ scrollbarGutter: "stable" }}
+              className="absolute inset-0 z-10 h-full w-full resize-none overflow-y-auto bg-transparent px-14 py-8 font-sans text-[14.5px] leading-[28px] text-transparent caret-[#1e2b23] outline-none selection:bg-[rgba(52,201,134,0.32)] placeholder:text-[#9aa89e]"
+              placeholder="Begin writing. Wrong words are underlined live. Double-click a word for synonyms; right-click for quick fixes."
             />
           </div>
         ) : (
@@ -240,6 +388,47 @@ export default function Editor({ app }: { app: AppCtx }) {
               <p key={i} className="mb-5 font-sans text-[14.5px] leading-[28px] text-paperink">{p}</p>
             ))}
           </div>
+        )}
+
+        {/* right-click quick actions */}
+        {ctx && view === "write" && (
+          <>
+            <div className="fixed inset-0 z-[70]" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null); }} />
+            <div className="anim-rise fixed z-[75] w-56 rounded-md border border-ink-600 bg-ink-800 p-1 shadow-2xl" style={{ left: ctx.x, top: ctx.y }}>
+              <p className="px-2.5 pb-1 pt-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-mist-500">“{ctx.word}”</p>
+              {ctx.issue && ctx.issue.replacement && (
+                <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mint-300 hover:bg-mint-900/60"
+                  onClick={() => { applyIssue(ctx.issue!); setCtx(null); }}>
+                  <IcCheck size={13} /> Fix → “{ctx.issue.replacement}”
+                </button>
+              )}
+              {ctx.issue && ctx.issue.kind === "spelling" && suggestFor(ctx.word).slice(0, 3).map((s) => (
+                <button key={s} className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
+                  onClick={() => { applyIssue(ctx.issue!, /^[A-Z]/.test(ctx.word) ? s[0].toUpperCase() + s.slice(1) : s); setCtx(null); }}>
+                  <span className="w-3 text-mint-500">·</span> {s}
+                </button>
+              ))}
+              <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
+                onClick={() => { setPop({ word: ctx.word }); setCtx(null); }}>
+                <IcSearch size={13} className="text-cyan-400" /> Synonyms &amp; antonyms
+              </button>
+              <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
+                onClick={() => {
+                  app.setDictionary([...app.dictionary, ctx.word.toLowerCase()]);
+                  app.log("user", "Added “" + ctx.word + "” to personal dictionary");
+                  app.toast("Added “" + ctx.word + "” to dictionary");
+                  setCtx(null);
+                }}>
+                <IcCheck size={13} className="text-mist-400" /> Add to dictionary
+              </button>
+              {ctx.issue && (
+                <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-400 hover:bg-ink-700"
+                  onClick={() => ignoreIssue(ctx.issue!)}>
+                  <IcX size={13} /> Ignore finding
+                </button>
+              )}
+            </div>
+          </>
         )}
 
         {/* word popover */}
@@ -260,20 +449,26 @@ export default function Editor({ app }: { app: AppCtx }) {
             )}
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {synonymsFor(pop.word).map((s) => (
-                <button key={"s" + s} onClick={() => replaceWord(false, s)} className="rounded-full border border-mint-600/40 bg-mint-900/40 px-2.5 py-1 text-[11px] text-mint-300 hover:bg-mint-900">{s}</button>
+                <button key={"s" + s} onClick={() => replaceWord(allNext, s)} className="rounded-full border border-mint-600/40 bg-mint-900/40 px-2.5 py-1 text-[11px] text-mint-300 hover:bg-mint-900">{s}</button>
               ))}
               {(ants ?? []).map((s) => (
-                <button key={"a" + s} onClick={() => replaceWord(false, s)} className="rounded-full border border-coral-500/40 bg-coral-900/30 px-2.5 py-1 text-[11px] text-coral-300 hover:bg-coral-900/60" title="Antonym">¬ {s}</button>
+                <button key={"a" + s} onClick={() => replaceWord(allNext, s)} className="rounded-full border border-coral-500/40 bg-coral-900/30 px-2.5 py-1 text-[11px] text-coral-300 hover:bg-coral-900/60" title="Antonym">¬ {s}</button>
               ))}
               {forms.map((s) => (
-                <button key={"f" + s} onClick={() => replaceWord(false, s)} className="rounded-full border border-ink-600 bg-ink-800 px-2.5 py-1 text-[11px] text-mist-400 hover:text-mist-200" title="Word form">{s}</button>
+                <button key={"f" + s} onClick={() => replaceWord(allNext, s)} className="rounded-full border border-ink-600 bg-ink-800 px-2.5 py-1 text-[11px] text-mist-400 hover:text-mist-200" title="Word form">{s}</button>
               ))}
               {(phraseAlt ?? []).map((s) => (
-                <button key={"p" + s} onClick={() => replaceWord(false, s)} className="rounded-full border border-cyan-500/40 bg-cyan-900/40 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-cyan-900" title="Phrase alternative">{s}</button>
+                <button key={"p" + s} onClick={() => replaceWord(allNext, s)} className="rounded-full border border-cyan-500/40 bg-cyan-900/40 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-cyan-900" title="Phrase alternative">{s}</button>
               ))}
             </div>
-            <div className="mt-2.5 flex gap-2">
-              <button className="btn-ghost px-2.5 py-1 text-[11px]" onClick={() => app.setDictionary([...app.dictionary, pop.word.toLowerCase()])}><IcCheck size={11} /> Add to dictionary</button>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <button
+                className={"px-2.5 py-1 text-[11px] rounded border transition-colors " + (allNext ? "border-cyan-500/60 bg-cyan-900/50 text-cyan-300" : "border-ink-600 text-mist-400 hover:text-mist-200")}
+                onClick={() => setAllNext(!allNext)}
+                title="When on, the next alternative you pick replaces every occurrence in the document">
+                Replace all: {allNext ? "on" : "off"}
+              </button>
+              <button className="btn-ghost px-2.5 py-1 text-[11px]" onClick={() => { app.setDictionary([...app.dictionary, pop.word.toLowerCase()]); app.toast("Added to dictionary"); setPop(null); }}><IcCheck size={11} /> Add to dictionary</button>
             </div>
           </div>
         )}
@@ -292,23 +487,31 @@ export default function Editor({ app }: { app: AppCtx }) {
           {(["issues", "patterns", "changes", "versions"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)}
               className={"flex-1 px-1 py-3 font-display text-[11px] font-semibold transition-colors " + (tab === t ? "bg-ink-850 text-mint-300 shadow-[inset_0_-2px_0_#34c986]" : "text-mist-500 hover:text-mist-200")}>
-              {t === "issues" ? "Issues " + issues.length : t === "patterns" ? "Patterns" : t === "changes" ? "Changes " + app.changes.length : "Versions"}
+              {t === "issues" ? "Issues " + visibleIssues.length : t === "patterns" ? "Patterns" : t === "changes" ? "Changes " + app.changes.length : "Versions"}
             </button>
           ))}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {tab === "issues" && (
-            issues.length === 0 ? (
+            visibleIssues.length === 0 ? (
               <Empty icon={<IcCheck size={22} className="text-mint-500" />} title="No findings" sub="Spelling, grammar, clarity and style checks all pass." />
             ) : (
               <div className="space-y-4">
+                {ignored.size > 0 && (
+                  <button
+                    onClick={() => { setIgnored(new Set()); app.toast("Ignored findings restored"); }}
+                    className="w-full rounded-md border border-ink-600 bg-ink-850 px-3 py-2 text-left text-[11px] text-mist-400 hover:text-mist-200">
+                    {ignored.size} finding{ignored.size === 1 ? "" : "s"} ignored · click to restore
+                  </button>
+                )}
                 {groups.map(([kind, list]) => (
                   <section key={kind}>
                     <p className="overline-label mb-1.5 px-1">{KIND_LABEL[kind as Issue["kind"]]} · {list.length}</p>
                     <ul className="space-y-1.5">
                       {list.map((i) => (
-                        <li key={i.id} className="rounded-md border border-ink-700 bg-ink-850 p-2.5 hover:border-ink-500">
+                        <li key={i.id} id={"issue-" + i.id}
+                          className={"rounded-md border bg-ink-850 p-2.5 transition-colors " + (activeIssue === i.id ? "border-coral-500/60" : "border-ink-700 hover:border-ink-500")}>
                           <div className="flex items-start gap-2">
                             <SevDot sev={i.severity} />
                             <div className="min-w-0 flex-1">
@@ -321,18 +524,27 @@ export default function Editor({ app }: { app: AppCtx }) {
                               )}
                             </div>
                           </div>
-                          <div className="mt-2 flex items-center gap-1.5 pl-3.5">
-                            {i.replacement !== undefined && i.replacement !== "" && (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-3.5">
+                            {i.replacement !== "" && (
                               <button onClick={() => applyIssue(i)} className="inline-flex items-center gap-1 rounded border border-mint-600/50 bg-mint-900/50 px-2 py-1 text-[10.5px] font-medium text-mint-300 hover:bg-mint-900">
                                 <IcCheck size={11} /> Apply “{i.replacement || "∅"}”
                               </button>
                             )}
+                            {spellingAlts(i).map((s) => (
+                              <button key={s} onClick={() => applyIssue(i, /^[A-Z]/.test(i.match) ? s[0].toUpperCase() + s.slice(1) : s)}
+                                className="rounded border border-ink-600 px-2 py-1 text-[10.5px] text-mist-300 hover:border-mint-600/60 hover:text-mint-300">
+                                {s}
+                              </button>
+                            ))}
                             {i.kind === "spelling" && i.match && (
                               <button onClick={() => { app.setDictionary([...app.dictionary, i.match.toLowerCase()]); app.toast("Added to dictionary"); }}
                                 className="rounded border border-ink-600 px-2 py-1 text-[10.5px] text-mist-400 hover:text-mist-200">
                                 Add to dictionary
                               </button>
                             )}
+                            <button onClick={() => ignoreIssue(i)} className="rounded border border-transparent px-2 py-1 text-[10.5px] text-mist-600 hover:text-mist-300">
+                              Ignore
+                            </button>
                             {i.replacement === "" && <span className="font-mono text-[9px] uppercase tracking-wider text-mist-600">manual review</span>}
                           </div>
                         </li>

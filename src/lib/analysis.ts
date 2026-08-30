@@ -8,6 +8,7 @@ import {
   GB_TO_US, US_TO_GB, CORPUS, splitBodyReferences,
 } from "./data";
 import { PROPER_NOUNS } from "./dictionary";
+import { collectSpelling } from "./spell";
 
 export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "style" | "dialect" | "repetition" | "clarity" | "rhythm";
 
@@ -187,6 +188,7 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
 
   // Spelling — respects the personal dictionary and never flags recognised
   // proper nouns (Nigerian and African names, places, institutions, terms).
+  const flaggedAt = new Set<number>();
   const wordRe = /[A-Za-z'’]+/g;
   let m: RegExpExecArray | null;
   while ((m = wordRe.exec(bodyText)) !== null) {
@@ -196,7 +198,17 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
       const orig = m[0];
       const fixed = MISSPELLINGS[w];
       const cap = /^[A-Z]/.test(orig);
-      add("spelling", "medium", `Possible misspelling of “${fixed}”.`, orig, cap ? fixed[0].toUpperCase() + fixed.slice(1) : fixed, m.index);
+      flaggedAt.add(m.index);
+      add("spelling", "high", `Misspelling — should be “${fixed}”.`, orig, cap ? fixed[0].toUpperCase() + fixed.slice(1) : fixed, m.index);
+    }
+  }
+  // Lexicon pass: any word the bundled dictionary does not recognise is
+  // flagged live with ranked suggestions.
+  for (const sp of collectSpelling(bodyText, dictionary, PROPER_NOUNS, (w) => !!MISSPELLINGS[w], flaggedAt)) {
+    if (!sp.replacement) {
+      add("spelling", "high", `“${sp.match}” is not in the dictionary. Add it if it is a name or term.`, sp.match, "", sp.index);
+    } else {
+      add("spelling", "high", `Possible spelling mistake — did you mean “${sp.replacement}”?`, sp.match, sp.replacement, sp.index);
     }
   }
 
