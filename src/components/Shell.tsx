@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { AppCtx, ModuleId, WritingMode } from "../state";
 import { ENGINE_NAMES, timeAgo } from "../state";
 import {
-  IcLogo, IcDashboard, IcPen, IcShield, IcRadar, IcBook, IcShuffle, IcSpark,
+  IcLogo, IcDashboard, IcPen, IcShield, IcRadar, IcBook, IcShuffle, IcSpark, IcAlign,
   IcGear, IcDownload, IcWifi, IcWifiOff, IcChevron, IcX, IcClock, IcFile, IcZap, IcCheck, IcCopy,
   IcGlobe, IcLayers, IcMenu, IcUpload,
 } from "./ui";
@@ -19,6 +19,7 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Re
       { id: "originality", label: "Originality", icon: <IcRadar size={15} /> },
       { id: "research", label: "Research & Citations", icon: <IcBook size={15} /> },
       { id: "fingerprint", label: "Authorship", icon: <IcLayers size={15} /> },
+      { id: "sentences", label: "Sentence Intelligence", icon: <IcAlign size={15} /> },
     ],
   },
   {

@@ -19,6 +19,17 @@
 .mark-low { text-decoration-color: rgba(66, 184, 214, 0.8); }
 .mark-low:hover { background: rgba(66, 184, 214, 0.12); }
 
+/* Paraphrase change-type classes (colour + underline; labels provided in UI) */
+.chg { border-radius: 2px; padding: 0 1px; cursor: pointer; transition: background 0.15s ease, box-shadow 0.15s ease; box-shadow: inset 0 -2px 0 currentColor; background: transparent; }
+.chg:hover { box-shadow: inset 0 0 0 1px currentColor, inset 0 -2px 0 currentColor; }
+.chg-wording { color: #34c986; background: rgba(52, 201, 134, 0.07); }
+.chg-vocabulary { color: #e5c65c; background: rgba(229, 198, 92, 0.07); }
+.chg-structure { color: #42b8d6; background: rgba(66, 184, 214, 0.07); }
+.chg-expansion { color: #a78bda; background: rgba(167, 139, 218, 0.08); }
+.chg-compression { color: #e5934c; background: rgba(229, 147, 76, 0.08); }
+.chg-risk { color: #e36250; background: rgba(227, 98, 80, 0.09); }
+.chg-off { opacity: 0.55; box-shadow: inset 0 -1px 0 currentColor; text-decoration: line-through; text-decoration-thickness: 1px; }
+
 /* Amber action variant (critical repair) */
 .btn-amber {
   display: inline-flex;

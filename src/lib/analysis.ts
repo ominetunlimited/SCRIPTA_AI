@@ -7,6 +7,7 @@ import {
   MISSPELLINGS, STOPWORDS, FILLERS, AI_TELLS, INFORMAL_WORDS,
   GB_TO_US, US_TO_GB, CORPUS, splitBodyReferences,
 } from "./data";
+import { PROPER_NOUNS } from "./dictionary";
 
 export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "style" | "dialect" | "repetition" | "clarity" | "rhythm";
 
@@ -174,7 +175,7 @@ function pushIssue(list: Issue[], kind: IssueKind, severity: Issue["severity"], 
   });
 }
 
-function collectIssues(text: string, bodyText: string): Issue[] {
+function collectIssues(text: string, bodyText: string, dictionary: string[] = []): Issue[] {
   const issues: Issue[] = [];
   const seen = new Set<string>();
   const add = (kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number) => {
@@ -184,11 +185,13 @@ function collectIssues(text: string, bodyText: string): Issue[] {
     pushIssue(issues, kind, severity, message, match, replacement, index, text);
   };
 
-  // Spelling
+  // Spelling — respects the personal dictionary and never flags recognised
+  // proper nouns (Nigerian and African names, places, institutions, terms).
   const wordRe = /[A-Za-z'’]+/g;
   let m: RegExpExecArray | null;
   while ((m = wordRe.exec(bodyText)) !== null) {
     const w = m[0].toLowerCase();
+    if (dictionary.includes(w) || PROPER_NOUNS.has(w)) continue;
     if (MISSPELLINGS[w]) {
       const orig = m[0];
       const fixed = MISSPELLINGS[w];
@@ -379,7 +382,7 @@ function computeRisk(text: string, s: {
 
 // ------------------------------- main ------------------------------------
 
-export function analyze(doc: string, mode: WritingModeLite = "general"): Analysis {
+export function analyze(doc: string, mode: WritingModeLite = "general", dictionary: string[] = []): Analysis {
   const { body } = splitBodyReferences(doc);
   const sentences = splitSentences(body);
   const lens = sentences.map((s) => wordTokens(s).length).filter((n) => n > 0);
@@ -497,7 +500,7 @@ export function analyze(doc: string, mode: WritingModeLite = "general"): Analysi
   const paraCv = paragraphLens.length > 1 ? std(paragraphLens) / mean(paragraphLens) : 0;
   const paragraphConsistency = Math.round(clamp(100 - paraCv * 55, 10, 100));
 
-  let issues = collectIssues(doc, body);
+  let issues = collectIssues(doc, body, dictionary);
   const clarityIssues = collectClarity(body, sentences, cv, paragraphs, mode);
   issues = issues.concat(clarityIssues);
   // Creative writing is allowed its contractions and informal texture.

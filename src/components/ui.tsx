@@ -56,6 +56,8 @@ export const IcFile = (p: IconProps) => (<svg {...base(p)}><path d="M6 3h8l4 4v1
 export const IcZap = (p: IconProps) => (<svg {...base(p)}><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" /></svg>);
 export const IcMenu = (p: IconProps) => (<svg {...base(p)}><path d="M4 7h16M4 12h16M4 17h16" /></svg>);
 export const IcUpload = (p: IconProps) => (<svg {...base(p)}><path d="M12 16V4m0 0L7 9m5-5l5 5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>);
+export const IcSearch = (p: IconProps) => (<svg {...base(p)}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>);
+export const IcAlign = (p: IconProps) => (<svg {...base(p)}><path d="M4 6h16M4 12h10M4 18h13" /></svg>);
 export const IcGlobe = (p: IconProps) => (<svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.8 2.6 4 5.7 4 9s-1.2 6.4-4 9c-2.8-2.6-4-5.7-4-9s1.2-6.4 4-9z" /></svg>);
 export const IcLayers = (p: IconProps) => (<svg {...base(p)}><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /><path d="M3 17.5l9 5 9-5" strokeOpacity="0.45" /></svg>);
 export const IcLogo = (p: IconProps) => (

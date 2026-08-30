@@ -3,7 +3,7 @@ import type { ResearchReport } from "./lib/research";
 
 export type ModuleId =
   | "dashboard" | "editor" | "risk" | "originality" | "research"
-  | "fingerprint" | "paraphrase" | "assistant" | "anywhere";
+  | "fingerprint" | "sentences" | "paraphrase" | "assistant" | "anywhere";
 
 export type WritingMode = "general" | "academic" | "creative" | "journalist";
 
@@ -16,6 +16,16 @@ export interface Settings {
 
 export interface Version { id: number; label: string; at: number; words: number; text: string }
 export interface AuditEntry { at: number; actor: "user" | "engine" | "system"; text: string }
+
+export interface ChangeRecord {
+  id: number;
+  at: number;
+  engine: "writing" | "voice" | "risk" | "originality" | "research" | "assistant";
+  operation: string;
+  reason: string;
+  before: string; // full document state, for undo
+  after: string;
+}
 
 export interface ScanState { running: boolean; step: number; lastRun: number | null }
 
@@ -45,6 +55,10 @@ export interface AppCtx {
   settingsOpen: boolean;
   setSettingsOpen: (b: boolean) => void;
   savedAt: number | null;
+  dictionary: string[];
+  setDictionary: (d: string[]) => void;
+  changes: ChangeRecord[];
+  recordChange: (c: Omit<ChangeRecord, "id" | "at">) => void;
 }
 
 export interface ToastMsg { id: number; msg: string; kind: "ok" | "warn" | "err" }

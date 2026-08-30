@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppCtx, AuditEntry, ModuleId, ScanState, Settings, Version } from "./state";
+import type { AppCtx, AuditEntry, ChangeRecord, ModuleId, ScanState, Settings, Version } from "./state";
 import { ENGINE_NAMES } from "./state";
 import { analyze, withResearchScores, wordTokens } from "./lib/analysis";
 import { analyzeResearch } from "./lib/research";
@@ -13,6 +13,7 @@ import RiskPanel from "./components/RiskPanel";
 import Originality from "./components/Originality";
 import ResearchPanel from "./components/ResearchPanel";
 import Fingerprint from "./components/Fingerprint";
+import Sentences from "./components/Sentences";
 import Paraphrase from "./components/Paraphrase";
 import AssistantPanel from "./components/Assistant";
 import Anywhere from "./components/Anywhere";
@@ -26,6 +27,7 @@ interface StoredWorkspace {
   doc: string;
   title: string;
   settings: Settings;
+  dictionary?: string[];
   at: number;
 }
 
@@ -57,7 +59,14 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
   const [scan, setScan] = useState<ScanState>({ running: false, step: 0, lastRun: null });
   const [savedAt, setSavedAt] = useState<number | null>(stored ? stored.at : null);
+  const [dictionary, setDictionary] = useState<string[]>(stored?.dictionary ?? []);
+  const [changes, setChanges] = useState<ChangeRecord[]>([]);
   const scanTimer = useRef<number | null>(null);
+  const changeId = useRef(1);
+
+  const recordChange = useCallback((c: Omit<ChangeRecord, "id" | "at">) => {
+    setChanges((list) => [{ ...c, id: changeId.current++, at: Date.now() }, ...list].slice(0, 40));
+  }, []);
 
   const log = useCallback((actor: AuditEntry["actor"], text: string) => {
     setAudit((a) => [{ at: Date.now(), actor, text }, ...a].slice(0, 120));
@@ -93,14 +102,14 @@ export default function App() {
     const t = setTimeout(() => {
       try {
         const at = Date.now();
-        localStorage.setItem(STORE_KEY, JSON.stringify({ doc, title, settings, at } satisfies StoredWorkspace));
+        localStorage.setItem(STORE_KEY, JSON.stringify({ doc, title, settings, dictionary, at } satisfies StoredWorkspace));
         setSavedAt(at);
       } catch {
         /* storage full or blocked — document stays in memory */
       }
     }, 600);
     return () => clearTimeout(t);
-  }, [doc, title, settings]);
+  }, [doc, title, settings, dictionary]);
 
   const runScan = useCallback(() => {
     if (scanTimer.current !== null) return;
@@ -133,7 +142,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const analysis = useMemo(() => analyze(doc, settings.writingMode), [doc, settings.writingMode]);
+  const analysis = useMemo(() => analyze(doc, settings.writingMode, dictionary), [doc, settings.writingMode, dictionary]);
   const research = useMemo(() => analyzeResearch(doc), [doc]);
   const scores = useMemo(
     () => withResearchScores(analysis, research.issueCount, research.identifiersBad, research.uncitedRefs.length, research.missingEntries.length),
@@ -148,6 +157,7 @@ export default function App() {
     settings, setSettings, versions, snapshot, restore, audit, log,
     toasts, toast, dismissToast, scan, runScan,
     analysis: fullAnalysis, research, settingsOpen, setSettingsOpen, savedAt,
+    dictionary, setDictionary, changes, recordChange,
   };
 
   return (
@@ -160,6 +170,7 @@ export default function App() {
           {module === "originality" && <Originality app={app} />}
           {module === "research" && <ResearchPanel app={app} />}
           {module === "fingerprint" && <Fingerprint app={app} />}
+          {module === "sentences" && <Sentences app={app} />}
           {module === "paraphrase" && <Paraphrase app={app} />}
           {module === "assistant" && <AssistantPanel app={app} />}
           {module === "anywhere" && <Anywhere app={app} />}
