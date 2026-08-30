@@ -176,7 +176,7 @@ function pushIssue(list: Issue[], kind: IssueKind, severity: Issue["severity"], 
   });
 }
 
-function collectIssues(text: string, bodyText: string, dictionary: string[] = []): Issue[] {
+function collectIssues(text: string, bodyText: string, dictionary: string[] = [], dialect: "british" | "american" = "british"): Issue[] {
   const issues: Issue[] = [];
   const seen = new Set<string>();
   const add = (kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number) => {
@@ -231,6 +231,20 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
     { re: /\bthe the\b/gi, sev: "high", kind: "grammar", msg: () => "Duplicated article.", fix: () => "the" },
     { re: /\ba\s+(a[bcdefghjklmnopqrstuvwxyz]\w*|e\w*|i\w*|o\w*)\b/gi, sev: "medium", kind: "grammar", msg: (x) => `Article agreement — should be “an ${x.split(/\s+/)[1]}”.`, fix: (x) => "an " + x.split(/\s+/)[1] },
     { re: /\ban\s+(b\w*|c\w*|d\w*|f\w*|g\w*|j\w*|k\w*|l\w*|m\w*|n\w*|p\w*|q\w*|r\w*|s\w*|t\w*|v\w*|w\w*|z\w*)\b/gi, sev: "medium", kind: "grammar", msg: (x) => `Article agreement — should be “a ${x.split(/\s+/)[1]}”.`, fix: (x) => "a " + x.split(/\s+/)[1] },
+    // Contextual word-choice errors: both words are spelled correctly.
+    { re: /\btheir (going|coming|doing|being|leaving|playing|running|trying|working|making|taking|looking|getting|moving|waiting|living)\b/gi, sev: "high", kind: "grammar", msg: (x) => `“Their ${x.split(/\s+/)[1]}” is possessive; the sentence means “they are”, so use “they're”.`, fix: (x) => x.replace(/their/i, (t) => (t[0] === "T" ? "They're" : "they're")) },
+    { re: /\bits (a|an|the|not|no|very|really|been|going|time|hard|easy|true|clear|possible|likely|just|now|here|there|important)\b/gi, sev: "high", kind: "grammar", msg: (x) => `“Its” is possessive; here you mean “it is”, so use “it's ${x.split(/\s+/)[1]}”.`, fix: (x) => x.replace(/its/i, (t) => (t[0] === "I" ? "It's" : "it's")) },
+    { re: /\byour welcome\b/gi, sev: "medium", kind: "grammar", msg: () => `“Your” is possessive; the reply is “you're welcome” (you are welcome).`, fix: () => "you're welcome" },
+    { re: /\ba peace of\b/gi, sev: "medium", kind: "grammar", msg: () => `“Peace of” means tranquillity; a single item is a “piece of”.`, fix: () => "a piece of" },
+    { re: /\bexcepted (the|an|a|his|her|their|my|our|your)\b/gi, sev: "medium", kind: "grammar", msg: () => `“Excepted” means excluded; receiving something gladly is “accepted”.`, fix: (x) => x.replace(/excepted/i, (t) => (t[0] === "E" ? "Accepted" : "accepted")) },
+    { re: /\b((?:more|less|better|worse|rather|bigger|smaller|faster|slower|higher|lower|greater|fewer)) then\b/gi, sev: "medium", kind: "grammar", msg: () => `Comparisons take “than”; “then” is about time.`, fix: (x) => x.replace(/ then\b/i, " than") },
+    { re: /\bto (much|many|often|late|soon|big|small|long|short|hot|cold|fast|slow|easy|hard|tired|busy|young|old|high|low|close|far|good|bad)\b/gi, sev: "medium", kind: "grammar", msg: () => `Excess takes “too”; “to” is a preposition.`, fix: (x) => x.replace(/^to/i, (t) => (t[0] === "T" ? "Too" : "too")) },
+    { re: /\b(the|an) affect (of|on)\b/gi, sev: "medium", kind: "grammar", msg: () => `As a noun here, the word is “effect” (“affect” is the verb).`, fix: (x) => x.replace(/affect/i, "effect") },
+    { re: /\bloose (weight|focus|interest|sight|track|hope|the game|the match|the race)\b/gi, sev: "medium", kind: "grammar", msg: () => `“Loose” means not tight; failing to keep is “lose”.`, fix: (x) => x.replace(/loose/i, (t) => (t[0] === "L" ? "Lose" : "lose")) },
+    // Wrong-phrase constructions.
+    { re: /\bdiscuss about\b/gi, sev: "medium", kind: "grammar", msg: () => `“Discuss” is transitive and takes a direct object: “discuss the issue”, never “discuss about”.`, fix: () => "discuss" },
+    { re: /\breturn back\b/gi, sev: "low", kind: "wordiness", msg: () => `“Return” already contains “back”.`, fix: () => "return" },
+    { re: /\brepeat again\b/gi, sev: "low", kind: "wordiness", msg: () => `“Repeat” already contains “again”.`, fix: () => "repeat" },
   ];
 
   for (const r of rules) {
@@ -264,6 +278,22 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
   }
   if (gbCount > 0 && usCount > 0) {
     add("dialect", "medium", `Mixed British/American spelling (${gbCount} British, ${usCount} American forms). Pick one variety.`, "", "", 0);
+  }
+
+  // Enforce the selected English variety: off-variant words get a concrete fix.
+  const offVariant = dialect === "british" ? US_TO_GB : GB_TO_US;
+  const variantName = dialect === "british" ? "American" : "British";
+  let variantFlags = 0;
+  const vRe = /[A-Za-z]+/g;
+  let vm: RegExpExecArray | null;
+  while ((vm = vRe.exec(bodyText)) !== null && variantFlags < 8) {
+    const w = vm[0].toLowerCase();
+    const rep = offVariant[w];
+    if (!rep || dictionary.includes(w)) continue;
+    const orig = vm[0];
+    const fixed = /^[A-Z]/.test(orig) ? rep[0].toUpperCase() + rep.slice(1) : rep;
+    add("dialect", "low", `“${orig}” is ${variantName} spelling; this workspace is set to ${dialect} English.`, orig, fixed, vm.index);
+    variantFlags++;
   }
 
   // Sentence-initial repetition (style)
@@ -394,7 +424,7 @@ function computeRisk(text: string, s: {
 
 // ------------------------------- main ------------------------------------
 
-export function analyze(doc: string, mode: WritingModeLite = "general", dictionary: string[] = []): Analysis {
+export function analyze(doc: string, mode: WritingModeLite = "general", dictionary: string[] = [], dialect: "british" | "american" = "british"): Analysis {
   const { body } = splitBodyReferences(doc);
   const sentences = splitSentences(body);
   const lens = sentences.map((s) => wordTokens(s).length).filter((n) => n > 0);
@@ -512,7 +542,7 @@ export function analyze(doc: string, mode: WritingModeLite = "general", dictiona
   const paraCv = paragraphLens.length > 1 ? std(paragraphLens) / mean(paragraphLens) : 0;
   const paragraphConsistency = Math.round(clamp(100 - paraCv * 55, 10, 100));
 
-  let issues = collectIssues(doc, body, dictionary);
+  let issues = collectIssues(doc, body, dictionary, dialect);
   const clarityIssues = collectClarity(body, sentences, cv, paragraphs, mode);
   issues = issues.concat(clarityIssues);
   // Creative writing is allowed its contractions and informal texture.

@@ -142,7 +142,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const analysis = useMemo(() => analyze(doc, settings.writingMode, dictionary), [doc, settings.writingMode, dictionary]);
+  const analysis = useMemo(
+    () => analyze(doc, settings.writingMode, dictionary, settings.dialect),
+    [doc, settings.writingMode, dictionary, settings.dialect],
+  );
   const research = useMemo(() => analyzeResearch(doc), [doc]);
   const scores = useMemo(
     () => withResearchScores(analysis, research.issueCount, research.identifiersBad, research.uncitedRefs.length, research.missingEntries.length),

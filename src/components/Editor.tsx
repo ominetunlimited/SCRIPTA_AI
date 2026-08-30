@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
 import type { Issue } from "../lib/analysis";
-import { rewriteSentences } from "../lib/paraphrase";
+import { rewriteSentences, type RewriteMode } from "../lib/paraphrase";
 import { lookupLocal, sensesOf, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
 import { suggestFor } from "../lib/spell";
 import { SYN_FORMAL, SYN_PLAIN } from "../lib/data";
@@ -50,6 +50,8 @@ export default function Editor({ app }: { app: AppCtx }) {
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  const histRef = useRef<{ past: string[]; future: string[] }>({ past: [], future: [] });
+  const lastEditRef = useRef(0);
 
   const a = app.analysis;
   const issues = a.issues;
@@ -107,7 +109,7 @@ export default function Editor({ app }: { app: AppCtx }) {
     const before = app.doc;
     const after = before.slice(0, idx) + replacement + before.slice(idx + issue.match.length);
     app.recordChange({ engine: "writing", operation: "Fix: " + issue.message, reason: KIND_LABEL[issue.kind] + (override ? " (alternate: " + override + ")" : ""), before, after });
-    app.setDoc(after, "Applied fix: " + issue.message);
+    commit(after, "Applied fix: " + issue.message);
     app.toast("Fixed: " + (override ?? issue.message));
   };
 
@@ -126,7 +128,7 @@ export default function Editor({ app }: { app: AppCtx }) {
     }
     if (!applied) { app.toast("Nothing auto-fixable found.", "warn"); return; }
     app.recordChange({ engine: "writing", operation: "Auto fix (" + applied + " corrections)", reason: "High-confidence batch repair", before, after: doc });
-    app.setDoc(doc, "Auto-fixed " + applied + " issues");
+    commit(doc, "Auto-fixed " + applied + " issues");
     app.toast(applied + " issues corrected.");
     setConfirmAuto(false);
   };
@@ -144,19 +146,29 @@ export default function Editor({ app }: { app: AppCtx }) {
     }
     if (!applied) { app.toast("No high-confidence fixes available.", "warn"); return; }
     app.recordChange({ engine: "writing", operation: "Safe fix (" + applied + " corrections)", reason: "Spelling and punctuation only", before, after: doc });
-    app.setDoc(doc, "Safe-fixed " + applied + " issues");
+    commit(doc, "Safe-fixed " + applied + " issues");
     app.toast(applied + " safe corrections applied.");
   };
 
   // ---- find / replace -------------------------------------------------------
+  const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wholeWord = (term: string) => /^\w+$/.test(term);
+  const findOccurrences = (term: string): number => {
+    if (!term) return 0;
+    if (wholeWord(term)) return (app.doc.match(new RegExp("\\b" + escRe(term) + "\\b", "gi")) ?? []).length;
+    return app.doc.split(term).length - 1;
+  };
+  const findCount = find ? findOccurrences(find) : 0;
   const doReplace = (all: boolean) => {
     if (!find) return;
     const before = app.doc;
-    const after = all ? app.doc.split(find).join(replaceWith) : app.doc.replace(find, replaceWith);
+    const after = wholeWord(find)
+      ? before.replace(new RegExp("\\b" + escRe(find) + "\\b", all ? "gi" : "i"), () => replaceWith)
+      : all ? before.split(find).join(replaceWith) : before.replace(find, replaceWith);
     if (after === before) { app.toast("No match for “" + find + "”.", "warn"); return; }
-    const n = all ? before.split(find).length - 1 : 1;
-    app.recordChange({ engine: "writing", operation: (all ? "Replace all" : "Replace") + " “" + find + "”", reason: n + " occurrence" + (n === 1 ? "" : "s"), before, after });
-    app.setDoc(after, "Replaced " + n + " occurrence" + (n === 1 ? "" : "s"));
+    const n = all ? Math.max(1, findCount) : 1;
+    app.recordChange({ engine: "writing", operation: (all ? "Replace all" : "Replace") + " “" + find + "”", reason: n + " occurrence" + (n === 1 ? "" : "s") + (wholeWord(find) ? " · whole word" : ""), before, after });
+    commit(after, "Replaced " + n + " occurrence" + (n === 1 ? "" : "s"));
     app.toast("Replaced " + n + " occurrence" + (n === 1 ? "" : "s") + ".");
   };
 
@@ -235,7 +247,7 @@ export default function Editor({ app }: { app: AppCtx }) {
     if (after === before) { app.toast("No match.", "warn"); return; }
     const n = all ? before.split(target).length - 1 : 1;
     app.recordChange({ engine: "voice", operation: "Replace word “" + target + "” → “" + to + "”", reason: all ? "Replace all (" + n + ")" : "Single replacement", before, after });
-    app.setDoc(after, "Replaced “" + target + "” with “" + to + "”");
+    commit(after, "Replaced “" + target + "” with “" + to + "”");
     app.toast(all ? "Replaced " + n + " occurrence" + (n === 1 ? "" : "s") + " with “" + to + "”." : "Replaced with “" + to + "”.");
     setAllNext(false);
     setPop(null);
@@ -257,7 +269,7 @@ export default function Editor({ app }: { app: AppCtx }) {
     const before = app.doc;
     const after = paras.join("\n\n");
     app.recordChange({ engine: "risk", operation: "Rewrote ¶" + (patternModal.index + 1) + " for variation", reason: "Reduce formulaic pattern", before, after });
-    app.setDoc(after, "Rewrote paragraph " + (patternModal.index + 1));
+    commit(after, "Rewrote paragraph " + (patternModal.index + 1));
     app.toast("Paragraph rewritten.");
     setPatternModal(null);
   };
@@ -288,6 +300,73 @@ export default function Editor({ app }: { app: AppCtx }) {
   const spellingAlts = (i: Issue): string[] =>
     i.kind === "spelling" && i.match ? suggestFor(i.match).filter((s) => s !== i.replacement?.toLowerCase()).slice(0, 3) : [];
 
+  // ---- undo / redo / committed edits ------------------------------------------
+  const pushHist = (prev: string) => {
+    const h = histRef.current;
+    if (h.past[h.past.length - 1] === prev) return;
+    h.past.push(prev);
+    if (h.past.length > 80) h.past.shift();
+    h.future = [];
+  };
+  const commit = (next: string, auditMsg?: string) => {
+    pushHist(app.doc);
+    lastEditRef.current = Date.now();
+    app.setDoc(next, auditMsg);
+  };
+  const undo = () => {
+    const prev = histRef.current.past.pop();
+    if (prev === undefined) return;
+    histRef.current.future.push(app.doc);
+    lastEditRef.current = Date.now();
+    app.setDoc(prev);
+  };
+  const redo = () => {
+    const next = histRef.current.future.pop();
+    if (next === undefined) return;
+    histRef.current.past.push(app.doc);
+    lastEditRef.current = Date.now();
+    app.setDoc(next);
+  };
+  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const now = Date.now();
+    if (now - lastEditRef.current > 700) pushHist(app.doc);
+    lastEditRef.current = now;
+    app.setDoc(e.target.value);
+  };
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && k === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    else if (mod && k === "y") { e.preventDefault(); redo(); }
+  };
+
+  // ---- sentence rewrite from the caret -----------------------------------------
+  const sentenceAt = (pos: number): { start: number; end: number; text: string } | null => {
+    const doc = app.doc;
+    let s = pos;
+    while (s > 0 && doc[s - 1] !== "\n" && (s < 2 || !/[.!?]\s/.test(doc.slice(s - 2, s)))) s--;
+    const tail = doc.slice(pos);
+    const m = tail.search(/[.!?\n]/);
+    const e = m === -1 ? doc.length : pos + m + 1;
+    const text = doc.slice(s, e).trim();
+    if (text.split(/\s+/).length < 3) return null;
+    return { start: s, end: e, text };
+  };
+  const rewriteAtCaret = (mode: RewriteMode, label: string) => {
+    const ta = taRef.current;
+    if (!ta) return;
+    const range = sentenceAt(ta.selectionStart);
+    if (!range) { app.toast("Place the caret inside a sentence first.", "warn"); return; }
+    const out = rewriteSentences(range.text, mode, 4, { citations: true, terminology: true, quotations: true });
+    const rewritten = out.map((c) => c.rewritten || c.original).join(" ");
+    if (rewritten === range.text) { app.toast("That sentence is already tight in “" + label + "”.", "warn"); return; }
+    const before = app.doc;
+    const after = before.slice(0, range.start) + rewritten + before.slice(range.end);
+    app.recordChange({ engine: "voice", operation: label + " · 1 sentence", reason: "Voice engine · " + mode, before, after });
+    commit(after, label + ": 1 sentence");
+    app.toast(label + " applied to the sentence.");
+  };
+
   return (
     <div className="flex h-full min-h-0">
       {/* paper */}
@@ -315,9 +394,16 @@ export default function Editor({ app }: { app: AppCtx }) {
           <div className="anim-rise mb-3 flex flex-wrap items-center gap-2 rounded-md border border-ink-600 bg-ink-850 px-3 py-2">
             <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find…" className="input-dark w-40" />
             <input value={replaceWith} onChange={(e) => setReplaceWith(e.target.value)} placeholder="Replace with…" className="input-dark w-40" />
-            <button className="btn-ghost px-2.5 py-1 text-[11.5px]" onClick={() => doReplace(false)}>Replace</button>
-            <button className="btn-ghost px-2.5 py-1 text-[11.5px]" onClick={() => doReplace(true)}>Replace all</button>
-            <button className="ml-auto rounded p-1 text-mist-500 hover:text-mist-200" onClick={() => setFindOpen(false)}><IcX size={14} /></button>
+            <button className="btn-ghost px-2.5 py-1 text-[11.5px]" onClick={() => doReplace(false)} disabled={!findCount}>Replace</button>
+            <button className="btn-ghost px-2.5 py-1 text-[11.5px]" onClick={() => doReplace(true)} disabled={!findCount}>
+              Replace all{find ? " (" + findCount + ")" : ""}
+            </button>
+            {find && (
+              <span className="font-mono text-[10.5px] text-mist-500">
+                {findCount} occurrence{findCount === 1 ? "" : "s"} found{wholeWord(find) ? " · whole word" : ""}
+              </span>
+            )}
+            <button className="ml-auto rounded p-1 text-mist-500 hover:text-mist-200" aria-label="Close find bar" onClick={() => setFindOpen(false)}><IcX size={14} /></button>
           </div>
         )}
 
@@ -368,7 +454,8 @@ export default function Editor({ app }: { app: AppCtx }) {
             <textarea
               ref={taRef}
               value={app.doc}
-              onChange={(e) => app.setDoc(e.target.value)}
+              onChange={handleChange}
+              onKeyDown={handleKeyDown}
               onScroll={(e) => {
                 const b = backdropRef.current;
                 if (b) { b.scrollTop = e.currentTarget.scrollTop; b.scrollLeft = e.currentTarget.scrollLeft; }
@@ -411,6 +498,14 @@ export default function Editor({ app }: { app: AppCtx }) {
               <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
                 onClick={() => { setPop({ word: ctx.word }); setCtx(null); }}>
                 <IcSearch size={13} className="text-cyan-400" /> Synonyms &amp; antonyms
+              </button>
+              <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
+                onClick={() => { rewriteAtCaret("natural", "Rewrite sentence"); setCtx(null); }}>
+                <IcPen size={13} className="text-mint-400" /> Rewrite sentence
+              </button>
+              <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
+                onClick={() => { rewriteAtCaret("concise", "Make concise"); setCtx(null); }}>
+                <IcZapMini /> Make concise
               </button>
               <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
                 onClick={() => {
@@ -470,6 +565,9 @@ export default function Editor({ app }: { app: AppCtx }) {
               </button>
               <button className="btn-ghost px-2.5 py-1 text-[11px]" onClick={() => { app.setDictionary([...app.dictionary, pop.word.toLowerCase()]); app.toast("Added to dictionary"); setPop(null); }}><IcCheck size={11} /> Add to dictionary</button>
             </div>
+            <p className="mt-2 text-[9.5px] leading-relaxed text-mist-600">
+              {app.online ? "Bundled local lexicon shown. Online dictionary services can extend this entry." : "Offline dictionary: bundled local lexicon, no network needed."}
+            </p>
           </div>
         )}
 
@@ -540,6 +638,25 @@ export default function Editor({ app }: { app: AppCtx }) {
                               <button onClick={() => { app.setDictionary([...app.dictionary, i.match.toLowerCase()]); app.toast("Added to dictionary"); }}
                                 className="rounded border border-ink-600 px-2 py-1 text-[10.5px] text-mist-400 hover:text-mist-200">
                                 Add to dictionary
+                              </button>
+                            )}
+                            {i.match && (
+                              <button
+                                onClick={() => {
+                                  const idx = app.doc.indexOf(i.match, Math.max(0, i.index - 40));
+                                  if (idx === -1) return;
+                                  setView("write");
+                                  requestAnimationFrame(() => {
+                                    const ta = taRef.current;
+                                    if (!ta) return;
+                                    ta.focus();
+                                    ta.setSelectionRange(idx, idx + i.match.length);
+                                    const line = app.doc.slice(0, idx).split("\n").length - 1;
+                                    ta.scrollTop = Math.max(0, line * 28 - 120);
+                                  });
+                                }}
+                                className="rounded border border-transparent px-2 py-1 text-[10.5px] text-mist-600 hover:text-mist-200">
+                                Locate
                               </button>
                             )}
                             <button onClick={() => ignoreIssue(i)} className="rounded border border-transparent px-2 py-1 text-[10.5px] text-mist-600 hover:text-mist-300">

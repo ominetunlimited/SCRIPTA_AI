@@ -366,6 +366,29 @@ function SettingsDrawer({ app }: { app: AppCtx }) {
           </section>
 
           <section>
+            <p className="overline-label mb-2">Personal dictionary · {app.dictionary.length} word{app.dictionary.length === 1 ? "" : "s"}</p>
+            {app.dictionary.length === 0 ? (
+              <p className="rounded-md border border-dashed border-ink-600 px-3 py-3 text-[11px] leading-relaxed text-mist-500">
+                Nothing saved yet. Right-click any word in the editor and choose “Add to dictionary”; it will stop being flagged and survives restarts.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5 rounded-md border border-ink-700 bg-ink-850 p-3">
+                {app.dictionary.map((w) => (
+                  <span key={w} className="flex items-center gap-1.5 rounded-full border border-ink-600 bg-ink-800 py-0.5 pl-2.5 pr-1 text-[11px] text-mist-300">
+                    {w}
+                    <button
+                      onClick={() => { app.setDictionary(app.dictionary.filter((x) => x !== w)); app.log("user", "Removed “" + w + "” from personal dictionary"); app.toast("Removed “" + w + "” from dictionary"); }}
+                      aria-label={"Remove " + w + " from dictionary"}
+                      className="rounded-full p-0.5 text-mist-500 transition-colors hover:bg-ink-700 hover:text-coral-300">
+                      <IcX size={10} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section>
             <p className="overline-label mb-2">API access</p>
             <div className="rounded-md border border-ink-700 bg-ink-850 p-3.5">
               <p className="break-all font-mono text-[11px] text-mint-300">{apiKey}</p>
