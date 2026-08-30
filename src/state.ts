@@ -44,6 +44,7 @@ export interface AppCtx {
   research: ResearchReport;
   settingsOpen: boolean;
   setSettingsOpen: (b: boolean) => void;
+  savedAt: number | null;
 }
 
 export interface ToastMsg { id: number; msg: string; kind: "ok" | "warn" | "err" }

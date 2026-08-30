@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// WriteOS analysis engine — runs entirely in the browser. Every figure the
+// SCRIPTA analysis engine. Runs entirely in the browser. Every figure the
 // platform displays is computed from the live document text.
 // ---------------------------------------------------------------------------
 

@@ -13,7 +13,8 @@ import { splitSentences } from "./analysis";
 export type RewriteMode =
   | "standard" | "academic" | "professional" | "natural" | "concise" | "expanded" | "creative"
   | "journalistic" | "legal" | "technical" | "british" | "american"
-  | "simple" | "publication" | "nigerian";
+  | "simple" | "publication" | "nigerian"
+  | "literary" | "gothic" | "modernist" | "noir" | "lyrical";
 
 export interface ModeInfo { id: RewriteMode; label: string; hint: string }
 
@@ -33,7 +34,23 @@ export const REWRITE_MODES: ModeInfo[] = [
   { id: "simple", label: "Simple English", hint: "Plain words, shorter sentences" },
   { id: "publication", label: "Publication Ready", hint: "House style: formal + trimmed filler" },
   { id: "nigerian", label: "Nigerian Academic", hint: "British base, formal connectors, respectful register" },
+  { id: "literary", label: "Literary Fiction", hint: "Cadence and precision; stronger verbs, joined rhythm" },
+  { id: "gothic", label: "Gothic", hint: "Shadowed vocabulary, weightier nouns, slower movement" },
+  { id: "modernist", label: "Modernist", hint: "Semicolon currents; clauses fold into one another" },
+  { id: "noir", label: "Noir", hint: "Clipped sentences, hard consonants, nothing wasted" },
+  { id: "lyrical", label: "Lyrical", hint: "Sensuous vocabulary, softer verbs, glowing detail" },
 ];
+
+const GOTHIC: Record<string, string> = {
+  house: "mansion", room: "chamber", walked: "drifted", walk: "drift", looked: "gazed",
+  look: "gaze", sound: "whisper", night: "midnight", dark: "shadowed", wind: "gale",
+  old: "ancient", sad: "mournful", fear: "dread", eyes: "hollows",
+};
+const LYRICAL: Record<string, string> = {
+  walked: "wandered", walk: "wander", looked: "lingered", beautiful: "luminous",
+  quiet: "hushed", light: "glow", sky: "heavens", morning: "daybreak", evening: "dusk",
+  rain: "silver rain", voice: "murmur",
+};
 
 const STRONGER: Record<string, string> = {
   "very tired": "exhausted", "very good": "excellent", "very bad": "poor",
@@ -183,6 +200,39 @@ export function rewriteBody(body: string, mode: RewriteMode, seed: number): stri
         s = applyPairs(s, EXPANSIONS);
         s = applyWordMap(s, US_TO_GB);
         s = s.replace(/\bBut\b/g, "However,").replace(/\bSo\b/g, "Consequently");
+        break;
+      case "literary": {
+        for (const [k, v] of Object.entries(STRONGER)) {
+          s = s.replace(new RegExp("\\b" + k.replace(/ /g, "\\s+") + "\\b", "gi"), v);
+        }
+        s = applyPairs(s, EXPANSIONS);
+        // Let short sentences lean into each other for cadence.
+        if (s.split(" ").length < 9 && i + 1 < sentences.length && sentences[i + 1].split(" ").length < 11) {
+          s = s.replace(/\.$/, ", and") + " " + sentences[i + 1].replace(/^\w/, (c) => c.toLowerCase());
+          i++;
+        }
+        break;
+      }
+      case "gothic":
+        s = applyWordMap(s, GOTHIC);
+        s = applyPairs(s, EXPANSIONS);
+        break;
+      case "modernist": {
+        s = s.replace(/,\s+and\s+/g, "; ").replace(/,\s+but\s+/g, "; and yet ");
+        if (s.split(" ").length < 10 && i + 1 < sentences.length && sentences[i + 1].split(" ").length < 12) {
+          s = s.replace(/\.$/, ";") + " " + sentences[i + 1].replace(/^\w/, (c) => c.toLowerCase());
+          i++;
+        }
+        break;
+      }
+      case "noir": {
+        s = stripFillers(s);
+        s = applyPairs(s, CONTRACTIONS);
+        s = splitLong(s, 13).join(" ");
+        break;
+      }
+      case "lyrical":
+        s = applyWordMap(s, LYRICAL);
         break;
     }
     out.push(s);

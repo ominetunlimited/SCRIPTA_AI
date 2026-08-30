@@ -1,47 +1,172 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
-import type { Issue, IssueKind } from "../lib/analysis";
-import { splitSentences } from "../lib/analysis";
-import { IcCheck, IcRestore, IcClock, SevDot, PanelHead, IcLayers, IcX, IcZap, IcPen } from "./ui";
+import type { Issue } from "../lib/analysis";
+import { SYN_FORMAL, SYN_PLAIN } from "../lib/data";
+import { IcCheck, IcRestore, IcClock, SevDot, IcLayers, IcShield, IcX } from "./ui";
 
-const KIND_LABEL: Record<IssueKind, string> = {
+const KIND_LABEL: Record<Issue["kind"], string> = {
   spelling: "Spelling", grammar: "Grammar", wordiness: "Wordiness",
-  passive: "Passive voice", style: "Style", dialect: "Dialect", repetition: "Repetition",
-  clarity: "Clarity", rhythm: "Sentence rhythm",
+  passive: "Passive voice", style: "Style", dialect: "Dialect",
+  repetition: "Repetition", clarity: "Clarity", rhythm: "Sentence intelligence",
 };
 
-const WHY: Record<IssueKind, string> = {
-  spelling: "Misspellings undermine credibility before the argument is even read.",
-  grammar: "Agreement and article errors force the reader to re-parse the sentence.",
-  wordiness: "Extra words dilute the claim and slow the reader down.",
-  passive: "Passive constructions hide the agent; readers trust sentences that name who did what.",
-  style: "Register mismatches make the prose feel inconsistent with its audience.",
-  dialect: "Mixing British and American conventions looks careless in formal work.",
-  repetition: "Repeated phrasing reads as padding and weakens emphasis.",
-  clarity: "If the reader must guess your meaning, the sentence is working against you.",
-  rhythm: "Monotonous or overloaded rhythm is the fastest way to lose a reader.",
-};
+// ------------------------------- word tools --------------------------------
 
-const PRIORITY: IssueKind[] = ["spelling", "grammar", "clarity", "dialect", "wordiness", "repetition", "rhythm", "passive", "style"];
+const GROUPS: string[][] = [
+  ["good", "excellent", "solid", "sound"], ["bad", "poor", "weak"], ["big", "large", "vast"],
+  ["small", "slight", "minor"], ["show", "reveal", "demonstrate", "display"],
+  ["important", "vital", "crucial", "key"], ["clear", "evident", "plain", "obvious"],
+  ["hard", "difficult", "demanding"], ["easy", "simple", "straightforward"],
+  ["fast", "rapid", "swift", "quick"], ["slow", "gradual", "unhurried"],
+  ["help", "aid", "assist"], ["use", "employ", "apply"], ["think", "believe", "reckon", "consider"],
+  ["say", "state", "remark", "observe"], ["get", "obtain", "gain"],
+  ["start", "begin", "open", "commence"], ["end", "close", "conclude", "finish"],
+  ["new", "fresh", "recent", "novel"], ["old", "aged", "venerable"],
+  ["great", "fine", "notable"], ["strong", "robust", "sturdy"], ["weak", "frail", "feeble"],
+  ["bright", "luminous", "vivid"], ["calm", "serene", "composed"],
+  ["happy", "glad", "content"], ["sad", "sombre", "heavy"], ["angry", "furious", "irate"],
+  ["cold", "chilly", "frigid"], ["warm", "mild", "balmy"], ["rich", "wealthy", "affluent"],
+  ["silent", "mute", "hushed"], ["loud", "noisy", "thunderous"],
+  ["ancient", "antique", "old"], ["modern", "contemporary", "current"],
+];
+const ANTONYM_PAIRS: string[][] = [
+  ["good", "bad"], ["big", "small"], ["fast", "slow"], ["hard", "easy"], ["start", "end"],
+  ["strong", "weak"], ["clear", "obscure"], ["accept", "refuse"], ["rise", "fall"],
+  ["open", "close"], ["early", "late"], ["simple", "complex"], ["ancient", "modern"],
+  ["honest", "deceitful"], ["calm", "turbulent"], ["expand", "contract"], ["include", "exclude"],
+  ["remember", "forget"], ["create", "destroy"], ["increase", "decrease"], ["public", "private"],
+  ["possible", "impossible"], ["visible", "invisible"], ["certain", "doubtful"],
+  ["victory", "defeat"], ["light", "dark"], ["warm", "cold"], ["rich", "poor"], ["loud", "silent"],
+];
 
-const MODE_LENS: Record<string, { title: string; points: string[] }> = {
-  general: { title: "General lens", points: ["Balanced checks across grammar, clarity and rhythm."] },
-  academic: { title: "Academic lens", points: ["Formal register expected; contractions and informal lexis are flagged.", "Argument structure, hedging and citation patterns weigh heavily."] },
-  creative: { title: "Creative lens", points: ["Contractions and informal texture are protected, never flattened.", "Pacing, exposition blocks and scene movement get extra attention."] },
-  journalist: { title: "Journalist lens", points: ["Unsupported assertions are called out until attributed.", "Attribution, quotation formatting and legal-risk language are checked."] },
-};
+function synonymsOf(word: string): string[] {
+  const w = word.toLowerCase();
+  const out = new Set<string>();
+  for (const g of GROUPS) {
+    if (g.includes(w)) g.forEach((x) => x !== w && out.add(x));
+  }
+  (SYN_FORMAL[w] ?? []).forEach((x) => out.add(x));
+  (SYN_PLAIN[w] ?? []).forEach((x) => out.add(x));
+  for (const [k, v] of Object.entries(SYN_FORMAL)) if (v.includes(w)) out.add(k);
+  for (const [k, v] of Object.entries(SYN_PLAIN)) if (v.includes(w)) out.add(k);
+  return [...out].slice(0, 8);
+}
+
+function antonymOf(word: string): string | null {
+  const w = word.toLowerCase();
+  for (const [a, b] of ANTONYM_PAIRS) {
+    if (a === w) return b;
+    if (b === w) return a;
+  }
+  return null;
+}
+
+function matchCase(replacement: string, original: string): string {
+  if (!original) return replacement;
+  if (original[0] === original[0].toUpperCase()) return replacement[0].toUpperCase() + replacement.slice(1);
+  return replacement;
+}
+
+interface WordPop { word: string; index: number; x: number; y: number }
+
+// ------------------------------ reading view -------------------------------
+
+function ReadingView({ app, marks, onWord }: {
+  app: AppCtx;
+  marks: { start: number; end: number; issue: Issue }[];
+  onWord: (pop: WordPop) => void;
+}) {
+  const { body } = useMemo(() => {
+    const refMatch = app.doc.search(/\n\s*References\s*\n/i);
+    return { body: refMatch > -1 ? app.doc.slice(0, refMatch) : app.doc };
+  }, [app.doc]);
+
+  const paragraphs = body.split(/\n{2,}/).filter((p) => p.trim());
+  const risks = app.analysis.paragraphRisks;
+
+  const handleDbl = (e: React.MouseEvent, paraText: string) => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) return;
+    const word = sel.toString().trim();
+    if (!word || word.length > 24 || /\n/.test(word)) return;
+    const el = (e.target as HTMLElement).closest("p");
+    if (!el) return;
+    const range = sel.getRangeAt(0);
+    // Offset of the selection start within the paragraph's plain text.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let pos = 0;
+    let node = walker.nextNode();
+    while (node) {
+      if (node === range.startContainer) { pos += range.startOffset; break; }
+      pos += (node.nodeValue ?? "").length;
+      node = walker.nextNode();
+    }
+    const docOffset = app.doc.indexOf(paraText);
+    if (docOffset === -1) return;
+    let index = docOffset + pos;
+    if (app.doc.slice(index, index + word.length).toLowerCase() !== word.toLowerCase()) {
+      const fallback = paraText.toLowerCase().indexOf(word.toLowerCase());
+      if (fallback === -1) return;
+      index = docOffset + fallback;
+    }
+    const rect = range.getBoundingClientRect();
+    onWord({ word, index, x: Math.min(rect.left, window.innerWidth - 300), y: Math.min(rect.bottom + 6, window.innerHeight - 260) });
+  };
+
+  return (
+    <div className="h-full overflow-y-auto px-14 py-8">
+      {paragraphs.map((p, pi) => {
+        const base = body.indexOf(p);
+        const pMarks = marks.filter((m) => m.start >= base && m.end <= base + p.length)
+          .sort((a, b) => a.start - b.start);
+        let cursor = base;
+        const parts: React.ReactNode[] = [];
+        pMarks.forEach((m) => {
+          if (m.start > cursor) parts.push(<span key={"t" + cursor}>{app.doc.slice(cursor, m.start)}</span>);
+          const sev = m.issue.severity;
+          const bg = sev === "high" ? "rgba(227,98,80,0.18)" : sev === "medium" ? "rgba(229,166,60,0.16)" : "rgba(66,184,214,0.14)";
+          const bc = sev === "high" ? "rgba(227,98,80,0.55)" : sev === "medium" ? "rgba(229,166,60,0.5)" : "rgba(66,184,214,0.45)";
+          parts.push(
+            <mark key={"m" + m.start} title={m.issue.message}
+              style={{ background: bg, color: "inherit", borderBottom: "2px solid " + bc, borderRadius: 2, padding: "0 1px", cursor: "help" }}>
+              {app.doc.slice(m.start, m.end)}
+            </mark>,
+          );
+          cursor = m.end;
+        });
+        if (cursor < base + p.length) parts.push(<span key={"e" + cursor}>{app.doc.slice(cursor, base + p.length)}</span>);
+        const risk = risks.find((r) => r.index === pi);
+        const rail = risk && risk.band === "high" ? "#e36250" : risk && risk.band === "elevated" ? "#f5826c" : risk && risk.band === "moderate" ? "#e5a63c" : "transparent";
+        return (
+          <p key={pi} onDoubleClick={(e) => handleDbl(e, p)}
+            className="mb-5 border-l-2 pl-3 font-serif text-[15px] leading-[28px] text-paperink transition-colors"
+            style={{ borderColor: rail, fontFamily: "'IBM Plex Sans', sans-serif" }}>
+            {parts}
+          </p>
+        );
+      })}
+      <p className="mt-6 border-t border-dashed border-[#d8ded9] pt-3 text-[10.5px] uppercase tracking-wider text-[#93a39a]">
+        Double-click any word to replace it with a synonym or antonym
+      </p>
+    </div>
+  );
+}
+
+// --------------------------------- editor ----------------------------------
 
 export default function Editor({ app }: { app: AppCtx }) {
-  const [tab, setTab] = useState<"issues" | "reading" | "versions">("issues");
-  const [selected, setSelected] = useState<Issue | null>(null);
-  const [compareId, setCompareId] = useState<number | null>(null);
+  const [tab, setTab] = useState<"issues" | "patterns" | "versions">("issues");
+  const [view, setView] = useState<"read" | "write">("read");
+  const [pop, setPop] = useState<WordPop | null>(null);
+  const [fixing, setFixing] = useState(false);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+
   const a = app.analysis;
   const issues = a.issues;
-  const lens = MODE_LENS[app.settings.writingMode];
 
   const groups = useMemo(() => {
-    const g = new Map<IssueKind, Issue[]>();
+    const g = new Map<string, Issue[]>();
     for (const i of issues) {
       const arr = g.get(i.kind) ?? [];
       arr.push(i);
@@ -50,174 +175,144 @@ export default function Editor({ app }: { app: AppCtx }) {
     return [...g.entries()];
   }, [issues]);
 
-  const bodyParagraphs = useMemo(
-    () => app.doc.split(/^References\b/m)[0].split(/\n{2,}/).map((p) => p.trim()).filter(Boolean),
-    [app.doc],
-  );
+  const marks = useMemo(() => {
+    const found: { start: number; end: number; issue: Issue }[] = [];
+    for (const i of issues) {
+      if (!i.match || i.match.length < 3) continue;
+      const idx = app.doc.indexOf(i.match, Math.max(0, i.index - 60));
+      if (idx === -1) continue;
+      const end = idx + i.match.length;
+      if (found.some((m) => idx < m.end && end > m.start)) continue;
+      found.push({ start: idx, end, issue: i });
+      if (found.length >= 40) break;
+    }
+    return found.sort((x, y) => x.start - y.start);
+  }, [issues, app.doc]);
+
+  const autoFixable = issues.filter((i) => i.replacement && i.replacement !== "");
 
   const apply = (issue: Issue) => {
-    if (!issue.replacement) return;
-    const idx = app.doc.indexOf(issue.match, Math.max(0, issue.index - 40));
+    const idx = app.doc.indexOf(issue.match, Math.max(0, issue.index - 60));
     if (idx === -1) {
-      app.toast("Text changed since analysis — re-run the scan", "warn");
+      app.toast("The text changed since analysis. Re-run the scan.", "warn");
       return;
     }
     app.setDoc(app.doc.slice(0, idx) + issue.replacement + app.doc.slice(idx + issue.match.length));
     app.log("user", "Applied fix: " + issue.message);
-    app.toast("Fixed: “" + (issue.replacement.length < 34 ? issue.replacement : issue.replacement.slice(0, 34) + "…") + "”");
-    setSelected(null);
+    app.toast("Fixed: " + issue.message);
   };
 
-  const fixCritical = () => {
-    const ordered = [...issues].filter((i) => i.replacement)
-      .sort((x, y) => PRIORITY.indexOf(x.kind) - PRIORITY.indexOf(y.kind));
-    if (!ordered.length) {
-      app.toast("Nothing auto-repairable. The remaining findings are review-only.", "warn");
-      return;
-    }
+  const fixAll = () => {
+    if (!autoFixable.length || fixing) return;
+    setFixing(true);
     app.snapshot("Before critical repair");
-    let text = app.doc;
-    let fixed = 0;
-    for (const i of ordered) {
-      const idx = text.indexOf(i.match, Math.max(0, i.index - 40));
+    let d = app.doc;
+    const sorted = [...autoFixable].sort((x, y) => y.index - x.index);
+    let applied = 0;
+    for (const i of sorted) {
+      const idx = d.indexOf(i.match, Math.max(0, i.index - 120));
       if (idx === -1) continue;
-      text = text.slice(0, idx) + i.replacement + text.slice(idx + i.match.length);
-      fixed++;
+      d = d.slice(0, idx) + i.replacement + d.slice(idx + i.match.length);
+      applied++;
     }
-    app.setDoc(text, "One-click critical repair applied " + fixed + " fixes in priority order");
-    app.toast("Repaired " + fixed + " critical issues · " + (issues.length - fixed) + " left for review");
+    setTimeout(() => {
+      app.setDoc(d, "One-click critical repair: " + applied + " corrections applied");
+      app.log("user", "Critical repair applied " + applied + " fixes");
+      app.toast(applied + " corrections applied. Version checkpointed.", applied ? "ok" : "warn");
+      setFixing(false);
+    }, 350);
   };
 
-  const compareVersion = compareId !== null ? app.versions.find((v) => v.id === compareId) : null;
-  const diff = useMemo(() => {
-    if (!compareVersion) return null;
-    const before = new Set(splitSentences(compareVersion.text).map((s) => s.trim()));
-    const after = new Set(splitSentences(app.doc).map((s) => s.trim()));
-    return {
-      removed: [...before].filter((s) => !after.has(s)).slice(0, 10),
-      added: [...after].filter((s) => !before.has(s)).slice(0, 10),
-    };
-  }, [compareVersion, app.doc]);
-
-  const renderParagraph = (p: string, key: number) => {
-    const hits = issues.filter((i) => i.match.length > 1 && p.includes(i.match));
-    const unique = [...new Map(hits.map((i) => [i.match, i])).values()].sort((x, y) => y.match.length - x.match.length);
-    if (!unique.length) return <p key={key} className="mb-4 text-[14.5px] leading-[1.9] text-paperink">{p}</p>;
-    const parts: React.ReactNode[] = [];
-    let rest = p;
-    let k = 0;
-    while (rest.length) {
-      let earliest = -1;
-      let found: Issue | null = null;
-      for (const i of unique) {
-        const at = rest.indexOf(i.match);
-        if (at !== -1 && (earliest === -1 || at < earliest)) { earliest = at; found = i; }
-      }
-      if (!found || earliest === -1) { parts.push(<span key={k++}>{rest}</span>); break; }
-      if (earliest > 0) parts.push(<span key={k++}>{rest.slice(0, earliest)}</span>);
-      const issue = found;
-      parts.push(
-        <button
-          key={k++}
-          onClick={() => { setSelected(issue); setTab("reading"); }}
-          className={"mark-issue mark-" + issue.severity}
-          title={KIND_LABEL[issue.kind] + ": " + issue.message}
-        >
-          {rest.slice(earliest, earliest + issue.match.length)}
-        </button>,
-      );
-      rest = rest.slice(earliest + issue.match.length);
-    }
-    return <p key={key} className="mb-4 text-[14.5px] leading-[1.9] text-paperink">{parts}</p>;
+  const replaceWord = (replacement: string) => {
+    if (!pop) return;
+    const r = matchCase(replacement, pop.word);
+    app.setDoc(app.doc.slice(0, pop.index) + r + app.doc.slice(pop.index + pop.word.length),
+      "Replaced “" + pop.word + "” with “" + r + "”");
+    app.toast("Replaced with “" + r + "”");
+    setPop(null);
   };
+
+  useEffect(() => {
+    if (!pop) return;
+    const close = () => setPop(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setPop(null);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
+  }, [pop]);
+
+  const docBand = a.words < 80 ? "inconclusive" : a.risk.band;
 
   return (
     <div className="flex h-full min-h-0">
       {/* ------------------------------ paper ------------------------------ */}
-      <div className="flex min-w-0 flex-1 flex-col p-3 lg:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-1 flex-col p-4 lg:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="overline-label">Document editor · {lens.title}</p>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {lens.points.map((pt) => <span key={pt} className="chip">{pt}</span>)}
-            </div>
+            <p className="overline-label">Document editor · {app.settings.writingMode} mode</p>
+            <h1 className="font-display text-[20px] font-bold tracking-tight text-mist-100">Draft workspace</h1>
           </div>
-          <div className="flex gap-2">
-            <button className="btn-amber" onClick={fixCritical}><IcZap size={13} /> Fix critical issues</button>
+          <div className="flex flex-wrap items-center gap-2">
+            {autoFixable.length > 0 && (
+              <button className="btn-amber" onClick={fixAll} disabled={fixing}>
+                <IcCheck size={13} /> {fixing ? "Repairing…" : "Fix critical issues · " + autoFixable.length}
+              </button>
+            )}
             <button className="btn-ghost" onClick={() => { app.snapshot("Manual checkpoint"); app.toast("Version saved"); }}>
               <IcClock size={13} /> Save version
             </button>
+            <div className="flex items-center rounded-md border border-ink-600 bg-ink-800 p-0.5">
+              {(["read", "write"] as const).map((v) => (
+                <button key={v} onClick={() => setView(v)}
+                  className={"rounded px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition-all " +
+                    (view === v ? "bg-mint-900 text-mint-300" : "text-mist-500 hover:text-mist-200")}>
+                  {v}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         <div className={"paper-sheet relative min-h-0 flex-1 overflow-hidden rounded-lg border border-ink-600 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.8)] " + (app.scan.running ? "scan-sweep" : "")}>
           <div className="pointer-events-none absolute left-0 top-0 h-full w-10 border-r border-[rgba(227,98,80,0.25)]" />
-          {tab !== "reading" ? (
+          {view === "write" ? (
             <textarea
+              ref={taRef}
               value={app.doc}
               onChange={(e) => app.setDoc(e.target.value)}
               spellCheck={false}
               className="h-full w-full resize-none bg-transparent px-14 py-8 font-sans text-[14.5px] leading-[28px] text-paperink outline-none placeholder:text-[#9aa89e]"
-              placeholder="Begin writing — every keystroke re-runs the engines…"
+              placeholder="Begin writing. Every keystroke re-runs the engines."
             />
           ) : (
-            <div className="h-full overflow-y-auto px-14 py-8">
-              {selected && (
-                <div className="anim-rise sticky top-0 z-10 mb-5 rounded-lg border border-ink-500 bg-ink-900 p-4 shadow-2xl">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.14em] text-cyan-400">
-                        <SevDot sev={selected.severity} /> {KIND_LABEL[selected.kind]} · why it matters
-                      </p>
-                      <p className="mt-1.5 text-[13px] font-medium text-mist-100">{selected.message}</p>
-                      <p className="mt-1 text-[11.5px] leading-relaxed text-mist-400">{WHY[selected.kind]}</p>
-                      {selected.match && (
-                        <p className="mt-2 rounded bg-ink-800 px-2.5 py-1.5 font-mono text-[10.5px] text-coral-300">“{selected.match.slice(0, 90)}{selected.match.length > 90 ? "…" : ""}”</p>
-                      )}
-                    </div>
-                    <button onClick={() => setSelected(null)} className="rounded p-1 text-mist-500 hover:bg-ink-800 hover:text-mist-200"><IcX size={14} /></button>
-                  </div>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {selected.replacement && (
-                      <button onClick={() => apply(selected)} className="btn-primary px-2.5 py-1.5 text-[11.5px]">
-                        <IcCheck size={12} /> Use “{selected.replacement.slice(0, 28)}{selected.replacement.length > 28 ? "…" : ""}”
-                      </button>
-                    )}
-                    {selected.kind === "wordiness" && selected.replacement && (
-                      <button onClick={() => { app.toast("Alternative noted. The concise form is the stronger choice here."); }} className="btn-ghost px-2.5 py-1.5 text-[11.5px]">
-                        Alternative: recast the clause
-                      </button>
-                    )}
-                    <button onClick={() => { setSelected(null); app.log("user", "Kept original: " + selected.message); }} className="btn-ghost px-2.5 py-1.5 text-[11.5px]">
-                      Keep original
-                    </button>
-                  </div>
-                </div>
-              )}
-              {bodyParagraphs.map((p, i) => renderParagraph(p, i))}
-              <p className="mt-6 border-t border-dashed border-[rgba(26,42,35,0.9)] pt-3 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#8b9a8f]">
-                reading view · click any underlined passage for problem, rationale and fixes
-              </p>
-            </div>
+            <ReadingView app={app} marks={marks} onWord={setPop} />
           )}
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-ink-700 bg-ink-850 px-3.5 py-2 font-mono text-[10.5px] uppercase tracking-wider text-mist-500">
-          <span>{a.words} words</span><span className="text-ink-500">·</span>
-          <span>{a.sentences} sentences</span><span className="text-ink-500">·</span>
-          <span>{a.paragraphs} ¶</span><span className="text-ink-500">·</span>
+          <span>{a.words} words</span>
+          <span className="text-ink-500">·</span>
+          <span>{a.sentences} sentences</span>
+          <span className="text-ink-500">·</span>
           <span>{issues.length} findings</span>
-          <span className="ml-auto flex items-center gap-1.5 text-mint-500"><span className="led" /> engines live</span>
+          <span className="text-ink-500">·</span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: docBand === "low" ? "#34c986" : docBand === "inconclusive" ? "#8a97a0" : "#e5a63c" }} />
+            AI patterns {docBand}
+          </span>
+          <span className="ml-auto flex items-center gap-1.5 text-mint-500">
+            <span className="led" /> engines live
+          </span>
         </div>
       </div>
 
       {/* ------------------------------ right rail ------------------------------ */}
-      <aside className="flex w-[330px] shrink-0 flex-col border-l border-ink-700 bg-ink-900/60 max-lg:hidden">
+      <aside className="hidden w-[340px] shrink-0 flex-col border-l border-ink-700 bg-ink-900/60 md:flex">
         <div className="flex border-b border-ink-700">
-          {(["issues", "reading", "versions"] as const).map((t) => (
-            <button key={t} onClick={() => { setTab(t); if (t !== "reading") setSelected(null); }}
-              className={"flex-1 px-2 py-3 font-display text-[12px] font-semibold transition-colors " + (tab === t ? "bg-ink-850 text-mint-300 shadow-[inset_0_-2px_0_#34c986]" : "text-mist-500 hover:text-mist-200")}>
-              {t === "issues" ? "Issues · " + issues.length : t === "reading" ? "Reading view" : "Versions · " + app.versions.length}
+          {([["issues", "Issues · " + issues.length], ["patterns", "AI patterns"], ["versions", "Versions · " + app.versions.length]] as const).map(([t, label]) => (
+            <button key={t} onClick={() => setTab(t)}
+              className={"flex-1 px-2 py-3 font-display text-[11.5px] font-semibold transition-colors " + (tab === t ? "bg-ink-850 text-mint-300 shadow-[inset_0_-2px_0_#34c986]" : "text-mist-500 hover:text-mist-200")}>
+              {label}
             </button>
           ))}
         </div>
@@ -228,13 +323,13 @@ export default function Editor({ app }: { app: AppCtx }) {
               <div className="rounded-md border border-dashed border-ink-600 px-4 py-8 text-center">
                 <IcCheck size={22} className="mx-auto mb-2 text-mint-500" />
                 <p className="text-[13px] font-medium text-mist-200">No findings</p>
-                <p className="mt-1 text-[11.5px] text-mist-500">Grammar, clarity, rhythm and style checks all pass.</p>
+                <p className="mt-1 text-[11.5px] text-mist-500">Grammar, spelling, wordiness, clarity and rhythm checks all pass.</p>
               </div>
             ) : (
               <div className="space-y-4">
                 {groups.map(([kind, list]) => (
                   <section key={kind}>
-                    <p className="overline-label mb-1.5 px-1">{KIND_LABEL[kind]} · {list.length}</p>
+                    <p className="overline-label mb-1.5 px-1">{KIND_LABEL[kind as Issue["kind"]]} · {list.length}</p>
                     <ul className="space-y-1.5">
                       {list.map((i) => (
                         <li key={i.id} className="rounded-md border border-ink-700 bg-ink-850 p-2.5 transition-colors hover:border-ink-500">
@@ -242,20 +337,20 @@ export default function Editor({ app }: { app: AppCtx }) {
                             <SevDot sev={i.severity} />
                             <div className="min-w-0 flex-1">
                               <p className="text-[12px] leading-snug text-mist-200">{i.message}</p>
-                              {i.match && (
-                                <p className="mt-1 truncate rounded bg-ink-900 px-2 py-1 font-mono text-[10.5px] text-mist-400">
-                                  …{i.context.split(i.match)[0]}<mark className="rounded-sm bg-coral-500/25 px-0.5 text-coral-300">{i.match.slice(0, 40)}</mark>
+                              {i.match && i.match.length > 2 && (
+                                <p className="mt-1 rounded bg-ink-900 px-2 py-1 font-mono text-[10px] text-mist-400">
+                                  …{i.context.split(i.match)[0].slice(-40)}<mark className="rounded-sm bg-coral-500/25 px-0.5 text-coral-300">{i.match.slice(0, 40)}</mark>
                                 </p>
                               )}
                             </div>
                           </div>
-                          {i.replacement ? (
+                          {i.replacement !== undefined && i.replacement !== "" ? (
                             <button onClick={() => apply(i)}
                               className="mt-2 inline-flex items-center gap-1 rounded border border-mint-600/50 bg-mint-900/50 px-2 py-1 text-[10.5px] font-medium text-mint-300 transition-colors hover:bg-mint-900">
-                              <IcCheck size={11} /> Apply “{i.replacement.slice(0, 26)}{i.replacement.length > 26 ? "…" : ""}”
+                              <IcCheck size={11} /> Apply “{i.replacement}”
                             </button>
                           ) : (
-                            <p className="mt-1.5 pl-3.5 font-mono text-[9.5px] uppercase tracking-wider text-mist-600">review manually — no safe auto-fix</p>
+                            <p className="mt-1.5 pl-3.5 font-mono text-[9.5px] uppercase tracking-wider text-mist-600">review manually · no safe auto-fix</p>
                           )}
                         </li>
                       ))}
@@ -266,66 +361,100 @@ export default function Editor({ app }: { app: AppCtx }) {
             )
           )}
 
-          {tab === "reading" && (
-            <div className="rounded-md border border-dashed border-ink-600 px-4 py-6 text-center">
-              <IcPen size={18} className="mx-auto mb-2 text-cyan-400" />
-              <p className="text-[12px] font-medium text-mist-200">Reading view is on the paper</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-mist-500">Findings appear as subtle underlines inside the document. Click one for the problem, the rationale, a suggested fix and the option to keep your original.</p>
+          {tab === "patterns" && (
+            <div className="space-y-2">
+              <div className="rounded-md border border-ink-700 bg-ink-850 p-3">
+                <p className="flex items-center gap-1.5 text-[12px] font-medium text-mist-200"><IcShield size={12} className="text-cyan-400" /> Paragraph-level detection</p>
+                <p className="mt-1 text-[10.5px] leading-relaxed text-mist-500">
+                  Highlighting potentially machine-assisted passages, never the whole document. Probabilistic; full evidence on the AI Writing Risk panel.
+                </p>
+              </div>
+              {a.paragraphRisks.map((p) => {
+                const color = p.band === "low" ? "#34c986" : p.band === "moderate" ? "#e5a63c" : p.band === "elevated" ? "#f5826c" : p.band === "high" ? "#e36250" : "#8a97a0";
+                return (
+                  <div key={p.index} className="rounded-md border border-ink-700 bg-ink-850 p-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[9.5px] uppercase tracking-wider text-mist-500">¶{p.index + 1} · {p.words}w</span>
+                      <span className="ml-auto rounded-full px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-wider" style={{ background: color + "22", color }}>
+                        {p.band}{p.band !== "inconclusive" && " · " + p.risk + "%"}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[10px] leading-snug text-mist-600">{p.signals.join(" · ")}</p>
+                  </div>
+                );
+              })}
+              <p className="px-1 pt-1 text-[10px] leading-relaxed text-mist-600">
+                Amber and coral rails appear beside paragraphs in the reading view. Improving specificity and rhythm genuinely lowers these; chasing the number does not prove authorship.
+              </p>
             </div>
           )}
 
           {tab === "versions" && (
-            <div className="space-y-1.5">
-              {diff && compareVersion && (
-                <div className="anim-rise mb-3 rounded-md border border-cyan-500/30 bg-ink-850 p-3">
-                  <div className="flex items-center justify-between">
-                    <p className="font-mono text-[9.5px] uppercase tracking-wider text-cyan-300">vs “{compareVersion.label}”</p>
-                    <button onClick={() => setCompareId(null)} className="rounded p-0.5 text-mist-500 hover:text-mist-200"><IcX size={12} /></button>
-                  </div>
-                  <p className="mt-1.5 font-mono text-[9.5px] text-mist-500">sentence-level change view</p>
-                  <ul className="mt-2 space-y-1">
-                    {diff.removed.map((s) => (
-                      <li key={"r" + s.slice(0, 20)} className="rounded bg-coral-900/25 px-2 py-1 text-[10.5px] leading-snug text-coral-300 line-through decoration-coral-500/40">− {s.slice(0, 90)}{s.length > 90 ? "…" : ""}</li>
-                    ))}
-                    {diff.added.map((s) => (
-                      <li key={"a" + s.slice(0, 20)} className="rounded bg-mint-900/25 px-2 py-1 text-[10.5px] leading-snug text-mint-300">+ {s.slice(0, 90)}{s.length > 90 ? "…" : ""}</li>
-                    ))}
-                    {!diff.removed.length && !diff.added.length && <li className="text-[10.5px] text-mist-500">No sentence-level differences.</li>}
-                  </ul>
-                </div>
-              )}
-              <ul className="space-y-1.5">
-                {app.versions.map((v, idx) => (
-                  <li key={v.id} className={"rounded-md border p-2.5 transition-colors " + (idx === 0 ? "border-mint-600/50 bg-mint-900/30" : "border-ink-700 bg-ink-850 hover:border-ink-500")}>
-                    <div className="flex items-center gap-2">
-                      <IcLayers size={13} className={idx === 0 ? "text-mint-400" : "text-mist-500"} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12px] font-medium text-mist-200">{v.label}</p>
-                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-mist-500">{timeAgo(v.at)} · {v.words} words {idx === 0 ? "· latest" : ""}</p>
-                      </div>
-                      <div className="flex gap-1">
-                        <button onClick={() => setCompareId(v.id)}
-                          className="rounded border border-ink-600 px-1.5 py-1 text-[10px] text-mist-300 transition-colors hover:border-cyan-500/60 hover:text-cyan-300">
-                          Compare
-                        </button>
-                        {idx !== 0 && (
-                          <button onClick={() => { app.snapshot("Before restore"); app.restore(v); }}
-                            className="inline-flex items-center gap-1 rounded border border-ink-600 px-1.5 py-1 text-[10px] text-mist-300 transition-colors hover:border-mint-600/60 hover:text-mint-300">
-                            <IcRestore size={10} /> Restore
-                          </button>
-                        )}
-                      </div>
+            <ul className="space-y-1.5">
+              {app.versions.map((v, idx) => (
+                <li key={v.id} className={"rounded-md border p-2.5 transition-colors " + (idx === 0 ? "border-mint-600/50 bg-mint-900/30" : "border-ink-700 bg-ink-850 hover:border-ink-500")}>
+                  <div className="flex items-center gap-2">
+                    <IcLayers size={13} className={idx === 0 ? "text-mint-400" : "text-mist-500"} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[12.5px] font-medium text-mist-200">{v.label}</p>
+                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-mist-500">{timeAgo(v.at)} · {v.words} words {idx === 0 ? "· current" : ""}</p>
                     </div>
-                  </li>
-                ))}
-              </ul>
-              <p className="px-2 pt-1 text-[10.5px] leading-relaxed text-mist-600">
-                Every AI-assisted change is checkpointed first. Nothing is silently overwritten.
-              </p>
-            </div>
+                    {idx !== 0 && (
+                      <button
+                        onClick={() => { app.snapshot("Before restore"); app.restore(v); }}
+                        className="inline-flex items-center gap-1 rounded border border-ink-600 px-2 py-1 text-[10.5px] text-mist-300 transition-colors hover:border-mint-600/60 hover:text-mint-300">
+                        <IcRestore size={11} /> Restore
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </aside>
+
+      {/* word popover */}
+      {pop && (
+        <div className="anim-rise fixed z-[85] w-[280px] rounded-lg border border-ink-600 bg-ink-800 p-3 shadow-2xl"
+          style={{ left: pop.x, top: pop.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between">
+            <p className="font-display text-[15px] font-bold text-mist-100">{pop.word}</p>
+            <button onClick={() => setPop(null)} className="rounded p-1 text-mist-500 hover:bg-ink-700 hover:text-mist-200"><IcX size={13} /></button>
+          </div>
+          {(() => {
+            const syns = synonymsOf(pop.word);
+            const ant = antonymOf(pop.word);
+            return (
+              <div className="mt-2 space-y-2.5">
+                <div>
+                  <p className="overline-label mb-1">Synonyms</p>
+                  {syns.length ? (
+                    <div className="flex flex-wrap gap-1">
+                      {syns.map((s) => (
+                        <button key={s} onClick={() => replaceWord(s)}
+                          className="rounded border border-mint-600/40 bg-mint-900/40 px-2 py-1 text-[11px] text-mint-300 transition-colors hover:bg-mint-900">
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  ) : <p className="text-[10.5px] text-mist-600">No closer synonyms in the local thesaurus.</p>}
+                </div>
+                {ant && (
+                  <div>
+                    <p className="overline-label mb-1">Antonym</p>
+                    <button onClick={() => replaceWord(ant)}
+                      className="rounded border border-coral-500/40 bg-coral-900/40 px-2 py-1 text-[11px] text-coral-300 transition-colors hover:bg-coral-900">
+                      {ant}
+                    </button>
+                  </div>
+                )}
+                <p className="border-t border-ink-700 pt-2 text-[9.5px] text-mist-600">Replacement keeps your capitalisation and is logged to the audit trail.</p>
+              </div>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 }

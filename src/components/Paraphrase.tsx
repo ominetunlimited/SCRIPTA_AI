@@ -180,7 +180,10 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
               <div className="flex h-full min-h-[180px] flex-col items-center justify-center text-center">
                 <IcShuffle size={26} className="mb-3 text-mist-600" />
                 <p className="text-[13px] font-medium text-mist-300">No rewrite yet</p>
-                <p className="mt-1 max-w-[260px] text-[11.5px] text-mist-500">Pick a voice profile and run the rewrite. Every run reports six measured deltas, not vibes.</p>
+                <p className="mt-1 max-w-[260px] text-[11.5px] text-mist-500">Pick a voice profile and run the rewrite. Every run reports measured deltas, not vibes.</p>
+                <button className="btn-primary mt-3.5" onClick={() => run()}>
+                  <IcShuffle size={13} /> Run “{active.label}” rewrite
+                </button>
               </div>
             )}
           </div>
@@ -214,9 +217,14 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
             ))}
           </div>
         ) : (
-          <p className="px-4 py-6 text-center text-[12px] text-mist-500">
-            Meaning preservation, similarity reduction, readability, AI-risk, grammar and vocabulary deltas appear here after each run — recomputed by the same engines that score the document.
-          </p>
+          <div className="flex flex-col items-center gap-3 px-4 py-7 text-center">
+            <p className="max-w-[460px] text-[12px] text-mist-500">
+              Meaning preservation, similarity reduction, readability, AI-risk, grammar, vocabulary, citation preservation and meaning-drift deltas appear here after each run, recomputed by the same engines that score the document.
+            </p>
+            <button className="btn-primary" onClick={() => run()}>
+              <IcShuffle size={13} /> Run “{active.label}” now
+            </button>
+          </div>
         )}
       </div>
     </div>

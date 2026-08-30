@@ -15,7 +15,7 @@ let mid = 1;
 export default function AssistantPanel({ app }: { app: AppCtx }) {
   const [messages, setMessages] = useState<Msg[]>([
     {
-      id: 0, role: "assistant", title: "WriteOS Assistant · local model 3.1B",
+      id: 0, role: "assistant", title: "SCRIPTA Assistant · local model 3.1B",
       body: "I run on-device, so everything I produce is computed from your actual document. No round-trips, no training on your text.\n\nChoose an action on the left: I can summarise, generate an abstract, hunt unsupported claims, or draft peer-review comments from your live metrics. " + (app.online ? "Fact-checking is available while you stay online." : "You are offline, so fact-checking is paused, but every local action still works."),
     },
   ]);

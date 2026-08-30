@@ -7,6 +7,7 @@ import {
   IcGlobe, IcLayers, IcMenu, IcUpload,
 } from "./ui";
 import { buildMarkdown, buildHtml, buildLatex, downloadFile, slug } from "../lib/data";
+import { downloadDocx } from "../lib/docx";
 
 const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -57,8 +58,9 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
     return () => document.removeEventListener("mousedown", h);
   }, []);
 
-  const doExport = (fmt: "md" | "html" | "latex" | "txt") => {
+  const doExport = (fmt: "docx" | "md" | "html" | "latex" | "txt") => {
     const name = slug(app.title);
+    if (fmt === "docx") downloadDocx(app.title, app.doc);
     if (fmt === "md") downloadFile(name + ".md", buildMarkdown(app.title, app.doc), "text/markdown");
     if (fmt === "html") downloadFile(name + ".html", buildHtml(app.title, app.doc), "text/html");
     if (fmt === "latex") downloadFile(name + ".tex", buildLatex(app.title, app.doc), "application/x-tex");
@@ -199,6 +201,12 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
           </div>
 
           <div className="hidden items-center gap-1.5 lg:flex">
+            <span className="chip" title="Workspace autosaves to this browser and survives refresh">
+              <span className="led" />{app.savedAt ? "autosaved " + timeAgo(app.savedAt) : "autosave on"}
+            </span>
+            <span className="chip" title="Workspace autosaves to this browser and survives refresh">
+              <span className="led" />{app.savedAt ? "autosaved " + timeAgo(app.savedAt) : "autosave on"}
+            </span>
             <span className="chip"><IcFile size={11} />{analysis.words} words</span>
             <span className="chip"><IcClock size={11} />{analysis.readingTimeMin} min read</span>
             <span className="chip" style={{ color: analysis.risk.probability < 30 ? "#8fedc0" : "#f6be5c" }}>
@@ -234,13 +242,13 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
               </button>
               {exportOpen && (
                 <div className="anim-rise absolute right-0 top-[calc(100%+6px)] z-50 w-52 rounded-md border border-ink-600 bg-ink-800 p-1 shadow-2xl">
-                  {[
-                    { id: "md" as const, label: "Markdown (.md)" },
-                    { id: "html" as const, label: "Styled HTML (.html)" },
-                    { id: "latex" as const, label: "LaTeX (.tex)" },
-                    { id: "txt" as const, label: "Plain text (.txt)" },
-                  ].map((o) => (
-                    <button key={o.id} onClick={() => doExport(o.id)}
+                {[
+                  { id: "docx" as const, label: "Word document (.docx)" },
+                  { id: "md" as const, label: "Markdown (.md)" },
+                  { id: "html" as const, label: "Styled HTML (.html)" },
+                  { id: "latex" as const, label: "LaTeX (.tex)" },
+                  { id: "txt" as const, label: "Plain text (.txt)" },
+                ].map((o) => (                    <button key={o.id} onClick={() => doExport(o.id)}
                       className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-300 hover:bg-ink-700 hover:text-mist-100">
                       <IcFile size={13} className="text-mint-500" /> {o.label}
                     </button>

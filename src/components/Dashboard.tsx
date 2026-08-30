@@ -212,7 +212,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                 </div>
               </div>
               <p className="rounded-md border border-amber-500/25 bg-amber-900/40 px-3 py-2.5 text-[11px] leading-relaxed text-amber-300/90">
-                Neither figure is a verdict. WriteOS reports probabilities with uncertainty so reviewers can weigh them alongside drafts, process, and judgement.
+                Neither figure is a verdict. SCRIPTA reports probabilities with uncertainty so reviewers can weigh them alongside drafts, process, and judgement.
               </p>
             </div>
           </div>
