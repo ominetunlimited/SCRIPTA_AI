@@ -4,7 +4,7 @@ import { ENGINE_NAMES, timeAgo } from "../state";
 import {
   IcLogo, IcDashboard, IcPen, IcShield, IcRadar, IcBook, IcShuffle, IcSpark, IcAlign,
   IcGear, IcDownload, IcWifi, IcWifiOff, IcChevron, IcX, IcClock, IcFile, IcZap, IcCheck, IcCopy,
-  IcGlobe, IcLayers, IcMenu, IcUpload,
+  IcGlobe, IcLayers, IcMenu, IcUpload, IcRestore,
 } from "./ui";
 import { buildMarkdown, buildHtml, buildLatex, downloadFile, slug } from "../lib/data";
 import { downloadDocx } from "../lib/docx";
@@ -423,6 +423,13 @@ function SettingsDrawer({ app }: { app: AppCtx }) {
               ))}
             </ul>
           </section>
+
+          <button
+            onClick={app.newSession}
+            className="btn-ghost w-full justify-center py-2 text-[12.5px]"
+          >
+            <IcRestore size={13} /> Start a new session (choose English again)
+          </button>
 
           <p className="border-t border-ink-700 pt-4 text-[10.5px] leading-relaxed text-mist-600">
             SCRIPTA 1.0 · Local model: scripta-local-3.1B · Engines run on-device; remote indexes are queried only while online, and text never leaves the browser for them.

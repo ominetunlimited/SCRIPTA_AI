@@ -18,6 +18,7 @@ import Paraphrase from "./components/Paraphrase";
 import AssistantPanel from "./components/Assistant";
 import Anywhere from "./components/Anywhere";
 import Resources from "./components/Resources";
+import SessionGate from "./components/SessionGate";
 
 let toastId = 1;
 let versionId = 1;
@@ -54,6 +55,9 @@ export default function App() {
   );
   const [module, setModule] = useState<ModuleId>("dashboard");
   const [online, setOnline] = useState(true);
+  // First-run ritual: a brand-new workspace always begins with the
+  // "choose your English" gate; a restored workspace resumes directly.
+  const [sessionStarted, setSessionStarted] = useState<boolean>(!!stored);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [versions, setVersions] = useState<Version[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -156,13 +160,36 @@ export default function App() {
 
   const nav = useCallback((m: ModuleId) => setModule(m), []);
 
+  const newSession = useCallback(() => {
+    setSessionStarted(false);
+    setSettingsOpen(false);
+    setModule("dashboard");
+    log("system", "New session requested — returning to English selection");
+  }, [log]);
+
   const app: AppCtx = {
     doc, setDoc, title, setTitle, module, nav, online, setOnline,
     settings, setSettings, versions, snapshot, restore, audit, log,
     toasts, toast, dismissToast, scan, runScan,
     analysis: fullAnalysis, research, settingsOpen, setSettingsOpen, savedAt,
-    dictionary, setDictionary, changes, recordChange,
+    dictionary, setDictionary, changes, recordChange, newSession,
   };
+
+  if (!sessionStarted) {
+    return (
+      <div className="h-full font-sans text-mist-200">
+        <SessionGate
+          onBegin={(d) => {
+            setSettings((s) => ({ ...s, dialect: d }));
+            setSessionStarted(true);
+            log("system", "Session started — " + (d === "british" ? "British" : "American") + " English selected");
+            toast("Writing in " + (d === "british" ? "British" : "American") + " English");
+          }}
+        />
+        <ToastHost toasts={toasts} dismiss={dismissToast} />
+      </div>
+    );
+  }
 
   return (
     <div className="h-full font-sans text-mist-200">

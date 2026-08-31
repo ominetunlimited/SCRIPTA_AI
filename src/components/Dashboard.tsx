@@ -2,7 +2,12 @@ import React from "react";
 import type { AppCtx } from "../state";
 import { ENGINE_NAMES, timeAgo } from "../state";
 import { toneColor, riskColor, severityRank } from "../lib/analysis";
-import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert } from "./ui";
+import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert, useCountUp } from "./ui";
+
+function Num({ value, className }: { value: number; className?: string }) {
+  const v = useCountUp(value);
+  return <span className={className}>{v}</span>;
+}
 
 export default function Dashboard({ app }: { app: AppCtx }) {
   const a = app.analysis;
@@ -70,7 +75,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             <div className="flex flex-col gap-5 p-4 md:flex-row md:items-center">
               <div className="flex shrink-0 flex-col items-center gap-2">
                 <Gauge value={scores.document} size={148} stroke={11} color={toneColor(scores.document)} glow>
-                  <span className="font-display text-[38px] font-bold leading-none text-mist-100">{scores.document}</span>
+                  <Num value={scores.document} className="font-display text-[38px] font-bold leading-none text-mist-100" />
                   <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-mist-500">/ 100</span>
                 </Gauge>
                 <p className="font-display text-[13px] font-semibold text-mist-200">
@@ -83,7 +88,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                   return (
                     <div key={g.label} className="flex flex-col items-center gap-1 rounded-md py-2 transition-colors hover:bg-ink-800/60">
                       <Gauge value={g.value} size={62} stroke={5} color={col}>
-                        <span className="font-display text-[14px] font-bold text-mist-100">{g.value}</span>
+                        <Num value={g.value} className="font-display text-[14px] font-bold text-mist-100" />
                       </Gauge>
                       <p className="text-[10.5px] font-medium text-mist-300">{g.label}</p>
                       <p className="font-mono text-[8.5px] uppercase tracking-wider text-mist-500">{g.note}</p>

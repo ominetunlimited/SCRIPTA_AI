@@ -112,6 +112,29 @@ export function Meter({ value, color, className = "" }: { value: number; color: 
   );
 }
 
+// -------------------------------- count-up ---------------------------------
+
+export function useCountUp(target: number, dur = 850): number {
+  const [v, setV] = useState(0);
+  const fromRef = useRef(0);
+  useEffect(() => {
+    const from = fromRef.current;
+    if (from === target) { setV(target); return; }
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / dur);
+      const e = 1 - Math.pow(1 - p, 3);
+      setV(Math.round(from + (target - from) * e));
+      if (p < 1) raf = requestAnimationFrame(tick);
+      else fromRef.current = target;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); fromRef.current = target; };
+  }, [target, dur]);
+  return v;
+}
+
 // ------------------------------ small pieces -------------------------------
 
 export function PanelHead({ icon, title, right }: { icon?: React.ReactNode; title: string; right?: React.ReactNode }) {

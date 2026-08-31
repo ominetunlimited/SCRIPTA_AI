@@ -60,6 +60,7 @@ export interface AppCtx {
   setDictionary: (d: string[]) => void;
   changes: ChangeRecord[];
   recordChange: (c: Omit<ChangeRecord, "id" | "at">) => void;
+  newSession: () => void;
 }
 
 export interface ToastMsg { id: number; msg: string; kind: "ok" | "warn" | "err" }
