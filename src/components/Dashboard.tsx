@@ -2,6 +2,7 @@ import React from "react";
 import type { AppCtx } from "../state";
 import { ENGINE_NAMES, timeAgo } from "../state";
 import { toneColor, riskColor, severityRank } from "../lib/analysis";
+import { CATEGORY_META, type IssueCategory } from "../lib/linguistics";
 import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert, useCountUp } from "./ui";
 
 function Num({ value, className }: { value: number; className?: string }) {
@@ -179,6 +180,47 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                 );
               })}
             </ul>
+          </div>
+
+          <div className="panel">
+            <PanelHead icon={<IcRadar size={14} />} title="Issue taxonomy" right={
+              <span className="chip" style={{ color: app.language.classCounts.error ? "#f5826c" : "#8fedc0", borderColor: app.language.classCounts.error ? "#f5826c55" : "#34c98655" }}>
+                {app.language.classCounts.error}E · {app.language.classCounts.warning}W · {app.language.classCounts.suggestion + app.language.classCounts.style + app.language.classCounts.information}S
+              </span>
+            } />
+            <div className="p-3">
+              {(() => {
+                const cats = (Object.keys(CATEGORY_META) as IssueCategory[]).filter((c) => app.language.counts[c] > 0);
+                if (!cats.length) return <p className="px-2 py-5 text-center text-[12px] text-mist-500">No located issues in this version of the document.</p>;
+                const max = Math.max(...cats.map((c) => app.language.counts[c]));
+                return (
+                  <ul className="space-y-1">
+                    {cats.map((c) => {
+                      const n = app.language.counts[c];
+                      const meta = CATEGORY_META[c];
+                      return (
+                        <li key={c}>
+                          <button
+                            onClick={() => app.nav("editor")}
+                            className="group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-ink-800/70"
+                            title={meta.hint + " — open the editor"}
+                          >
+                            <span className="w-24 shrink-0 text-[11.5px] text-mist-300 group-hover:text-mist-100">{meta.label}</span>
+                            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink-700">
+                              <span className="block h-full rounded-full transition-all duration-700" style={{ width: Math.max(8, (n / max) * 100) + "%", background: meta.tone }} />
+                            </span>
+                            <span className="w-7 shrink-0 text-right font-display text-[13px] font-bold" style={{ color: meta.tone }}>{n}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
+              <p className="mt-2 border-t border-ink-700/70 px-2 pt-2 font-mono text-[9px] uppercase tracking-[0.14em] text-mist-600">
+                {app.language.paragraphs.length} ¶ · every count traces to a located issue
+              </p>
+            </div>
           </div>
 
           <div className="panel">

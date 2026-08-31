@@ -234,9 +234,20 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
     { re: /\b(the|an) affect (of|on)\b/gi, sev: "medium", kind: "grammar", msg: () => `As a noun here, the word is “effect” (“affect” is the verb).`, fix: (x) => x.replace(/affect/i, "effect") },
     { re: /\bloose (weight|focus|interest|sight|track|hope|the game|the match|the race)\b/gi, sev: "medium", kind: "grammar", msg: () => `“Loose” means not tight; failing to keep is “lose”.`, fix: (x) => x.replace(/loose/i, (t) => (t[0] === "L" ? "Lose" : "lose")) },
     // Wrong-phrase constructions.
-    { re: /\bdiscuss about\b/gi, sev: "medium", kind: "grammar", msg: () => `“Discuss” is transitive and takes a direct object: “discuss the issue”, never “discuss about”.`, fix: () => "discuss" },
+    { re: /\bdiscuss(?:ed|es|ing)?\s+about\b/gi, sev: "medium", kind: "grammar", msg: () => `“Discuss” is transitive and takes a direct object: “discuss the issue”, never “discuss about”.`, fix: (x) => x.replace(/\s+about\b/i, "") },
     { re: /\breturn back\b/gi, sev: "low", kind: "wordiness", msg: () => `“Return” already contains “back”.`, fix: () => "return" },
     { re: /\brepeat again\b/gi, sev: "low", kind: "wordiness", msg: () => `“Repeat” already contains “again”.`, fix: () => "repeat" },
+
+    // ---- Subject–verb agreement (singular subject + plural verb, and vice versa) ----
+    { re: /\b(she|he|it)\s+don'?t\b/gi, sev: "high", kind: "grammar", msg: (x) => `“${x.split(/\s+/)[0]}” is third-person singular, so the auxiliary is “doesn't”, not “don't”.`, fix: (x) => x.replace(/don'?t/i, (t) => (t[0] === "D" ? "Doesn't" : "doesn't")) },
+    { re: /\b(don'?t|doesn'?t|does not)\s+(understands|goes|wants|needs|likes|knows|sees|does|says)\b/gi, sev: "high", kind: "grammar", msg: () => `After “doesn't” the main verb takes its bare form: “doesn't understand”, not “doesn't understands”.`, fix: (x) => x.replace(/(don'?t|doesn'?t|does not)\s+(\w+)s/i, (_m, _d, v) => "doesn't " + v) },
+    { re: /\b(the\s+)?(results|findings|conclusions|participants|students|researchers|reports|documents|data|people|they|we|these|those)\s+was\b/gi, sev: "high", kind: "grammar", msg: () => `Plural subject takes the plural verb “were”, not “was”.`, fix: (x) => x.replace(/\bwas\b/i, (t) => (t[0] === "W" ? "Were" : "were")) },
+    { re: /\b(the\s+)?(conclusion|result|finding|participant|student|researcher|report|document|system|organisation|organization|study|analysis|it|she|he)\s+were\b/gi, sev: "high", kind: "grammar", msg: () => `Singular subject takes the singular verb “was”, not “were”.`, fix: (x) => x.replace(/\bwere\b/i, (t) => (t[0] === "W" ? "Was" : "was")) },
+    { re: /\b(the\s+)?(system|organisation|organization|study|researcher|committee|government|team)\s+have\b/gi, sev: "medium", kind: "grammar", msg: () => `A singular collective subject takes “has”, not “have”.`, fix: (x) => x.replace(/\bhave\b/i, (t) => (t[0] === "H" ? "Has" : "has")) },
+
+    // ---- Countability (uncountable nouns used as countable) ----
+    { re: /\b(the\s+|some\s+|many\s+|several\s+|a few\s+)?informations\b/gi, sev: "medium", kind: "grammar", msg: () => `“Information” is uncountable; it has no plural “informations”.`, fix: (x) => x.replace(/informations/i, (t) => (t[0] === "I" ? "Information" : "information")) },
+    { re: /\b(advices|furnitures|equipments|luggages|knowledges|researches)\b/gi, sev: "medium", kind: "grammar", msg: (x) => `“${x.replace(/s$/, "")}” is uncountable; drop the plural “s”.`, fix: (x) => x.replace(/s\b/i, "") },
   ];
 
   for (const r of rules) {

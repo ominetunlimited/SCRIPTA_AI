@@ -3,6 +3,7 @@ import type { AppCtx, AuditEntry, ChangeRecord, ModuleId, ScanState, Settings, V
 import { ENGINE_NAMES } from "./state";
 import { analyze, withResearchScores, wordTokens } from "./lib/analysis";
 import { analyzeResearch } from "./lib/research";
+import { analyseLanguage } from "./lib/linguistics";
 import { SAMPLE_DOC, SAMPLE_TITLE } from "./lib/data";
 import type { ToastMsg } from "./state";
 import { ToastHost } from "./components/ui";
@@ -157,6 +158,7 @@ export default function App() {
     [analysis, research],
   );
   const fullAnalysis = useMemo(() => ({ ...analysis, scores }), [analysis, scores]);
+  const language = useMemo(() => analyseLanguage(doc, fullAnalysis), [doc, fullAnalysis]);
 
   const nav = useCallback((m: ModuleId) => setModule(m), []);
 
@@ -171,7 +173,7 @@ export default function App() {
     doc, setDoc, title, setTitle, module, nav, online, setOnline,
     settings, setSettings, versions, snapshot, restore, audit, log,
     toasts, toast, dismissToast, scan, runScan,
-    analysis: fullAnalysis, research, settingsOpen, setSettingsOpen, savedAt,
+    analysis: fullAnalysis, research, language, settingsOpen, setSettingsOpen, savedAt,
     dictionary, setDictionary, changes, recordChange, newSession,
   };
 

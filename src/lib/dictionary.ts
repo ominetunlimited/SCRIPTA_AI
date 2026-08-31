@@ -50,6 +50,65 @@ const SENSES: Record<string, WordSense[]> = {
   ],
 };
 
+// Word-sense disambiguation: contextual cue words that raise the probability
+// of each sense. The two "bank"s in one sentence can therefore resolve to
+// different senses instead of receiving an identical synonym dump (§11, §49).
+const SENSE_CUES: Record<string, Record<string, string[]>> = {
+  bank: {
+    "river edge": ["river", "riverside", "shore", "water", "fish", "fisherman", "fishing", "mud", "stream", "canoe", "sat on the", "edge of the"],
+    "financial institution": ["manager", "money", "loan", "account", "cash", "deposit", "branch", "teller", "withdraw", "interest", "visited the", "opened a"],
+    "reserve or repository": ["data", "seed", "blood", "sperm", "memory", "reserve", "storage", "gene"],
+  },
+  run: {
+    "operate or manage": ["business", "company", "program", "software", "team", "campaign", "meeting"],
+    "move quickly": ["fast", "race", "track", "marathon", "sprint", "miles", "morning"],
+    "a sequence or stretch": ["a run of", "lucky", "wins", "show", "streak"],
+  },
+  table: {
+    "data arrangement": ["data", "figure", "column", "row", "results", "appendix", "spreadsheet"],
+    furniture: ["wooden", "dining", "kitchen", "sat at the", "desk"],
+  },
+};
+
+export interface RankedSense extends WordSense { score: number; likely: boolean }
+
+// Ranks the senses of `word` against the surrounding sentence. The top sense
+// is marked `likely` only when some contextual evidence supports it.
+//
+// When `wordOffset` (the character position of this occurrence within the
+// sentence) is supplied, cues are weighted by proximity: a cue that sits next
+// to the target word outweighs one on the far side of the sentence. This is
+// what lets the two "bank"s in
+//   "The fisherman sat on the bank while the manager visited the bank."
+// resolve to different senses instead of receiving identical suggestions.
+export function rankSenses(word: string, sentence: string, wordOffset?: number): RankedSense[] {
+  const senses = SENSES[word.toLowerCase()];
+  if (!senses) return [];
+  const ctx = sentence.toLowerCase();
+  const wl = word.toLowerCase();
+  const ranked: RankedSense[] = senses.map((s) => {
+    const cues = SENSE_CUES[wl]?.[s.sense] ?? [];
+    let score = 0;
+    for (const cue of cues) {
+      const ci = ctx.indexOf(cue);
+      if (ci === -1) continue;
+      let weight = cue.includes(" ") ? 2 : 1;
+      if (typeof wordOffset === "number") {
+        // Distance from the cue to the target occurrence; nearer cues win.
+        const cueMid = ci + cue.length / 2;
+        const dist = Math.abs(cueMid - wordOffset);
+        const span = Math.max(sentence.length, 1);
+        weight *= 1 + Math.max(0, 1 - dist / span) * 2; // up to 3× when adjacent
+      }
+      score += weight;
+    }
+    return { sense: s.sense, alts: s.alts, score, likely: false };
+  });
+  ranked.sort((a, b) => b.score - a.score);
+  if (ranked.length && ranked[0].score > 0) ranked[0].likely = true;
+  return ranked;
+}
+
 const BASE: Record<string, { def: string; example: string }> = {
   paradigm: { def: "A typical pattern or model of something; a framework of assumptions.", example: "The study challenges the prevailing paradigm of detection." },
   heuristic: { def: "A practical method that is not guaranteed to be optimal but is sufficient for reaching a goal.", example: "A simple heuristic flags sentences over forty words." },

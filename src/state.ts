@@ -1,5 +1,6 @@
 import type { Analysis } from "./lib/analysis";
 import type { ResearchReport } from "./lib/research";
+import type { LanguageAnalysis } from "./lib/linguistics";
 
 export type ModuleId =
   | "dashboard" | "editor" | "risk" | "originality" | "research"
@@ -53,6 +54,7 @@ export interface AppCtx {
   runScan: () => void;
   analysis: Analysis;
   research: ResearchReport;
+  language: LanguageAnalysis;
   settingsOpen: boolean;
   setSettingsOpen: (b: boolean) => void;
   savedAt: number | null;

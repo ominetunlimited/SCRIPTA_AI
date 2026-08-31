@@ -3,7 +3,7 @@ import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
 import type { Issue } from "../lib/analysis";
 import { rewriteSentences, type RewriteMode } from "../lib/paraphrase";
-import { lookupLocal, sensesOf, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
+import { lookupLocal, rankSenses, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
 import { suggestFor, slotAt, rankForSlot, type SlotCtx } from "../lib/spell";
 import { SYN_FORMAL, SYN_PLAIN } from "../lib/data";
 import { PanelHead, IcPen, IcCheck, IcRestore, IcClock, IcSearch, IcLayers, IcX, SevDot } from "./ui";
@@ -33,7 +33,7 @@ const isSafe = (i: Issue) =>
   (i.kind === "spelling" && i.replacement !== "" && (i.confidence ?? 0) >= 0.9) ||
   (i.replacement !== "" && ["Repeated word.", "Duplicated article.", "Multiple consecutive spaces.", "Duplicated terminal punctuation.", "Space before punctuation."].includes(i.message));
 
-interface Popover { word: string }
+interface Popover { word: string; sentence?: string; offset?: number }
 interface CtxMenu { x: number; y: number; word: string; issue: Issue | null }
 
 export default function Editor({ app }: { app: AppCtx }) {
@@ -189,9 +189,11 @@ export default function Editor({ app }: { app: AppCtx }) {
   };
 
   const onDoubleClick = () => {
+    const ta = taRef.current;
     const word = wordAtSelection();
     if (!word) { setPop(null); return; }
-    setPop({ word });
+    const range = ta ? sentenceAt(ta.selectionStart) : undefined;
+    setPop({ word, sentence: range?.text, offset: range ? ta!.selectionStart - range.start : undefined });
     setCtx(null);
   };
 
@@ -294,7 +296,7 @@ export default function Editor({ app }: { app: AppCtx }) {
   }, [ctx]);
 
   const def = pop ? lookupLocal(pop.word) : null;
-  const senses = pop ? sensesOf(pop.word) : null;
+  const senses = pop ? rankSenses(pop.word, pop.sentence ?? "", pop.offset) : null;
   const forms = pop ? wordForms(pop.word) : [];
   const phraseAlt = pop ? PHRASE_ALTS[pop.word.toLowerCase()] : null;
   const ants = pop ? ANTONYMS[pop.word.toLowerCase()] : null;
@@ -512,7 +514,7 @@ export default function Editor({ app }: { app: AppCtx }) {
                 </button>
               ))}
               <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
-                onClick={() => { setPop({ word: ctx.word }); setCtx(null); }}>
+                onClick={() => { const ta = taRef.current; const r = ta ? sentenceAt(ta.selectionStart) : undefined; setPop({ word: ctx.word, sentence: r?.text, offset: r && ta ? ta.selectionStart - r.start : undefined }); setCtx(null); }}>
                 <IcSearch size={13} className="text-cyan-400" /> Synonyms &amp; antonyms
               </button>
               <button className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-200 hover:bg-ink-700"
@@ -550,18 +552,32 @@ export default function Editor({ app }: { app: AppCtx }) {
               <button className="rounded p-1 text-mist-500 hover:text-mist-200" onClick={() => setPop(null)}><IcX size={14} /></button>
             </div>
             {def && <p className="mt-1 text-[12px] text-mist-300">{def.def} <span className="text-mist-500">e.g. {def.example}</span></p>}
-            {senses && (
+            {senses && senses.length > 0 && (
               <div className="mt-2 space-y-1">
-                <p className="overline-label">Contextual senses</p>
-                {senses.map((s) => (
-                  <p key={s.sense} className="text-[11.5px] text-mist-400"><span className="text-cyan-300">{s.sense}:</span> {s.alts.join(", ")}</p>
+                <p className="overline-label">Senses · ranked for this sentence</p>
+                {senses.map((s, i) => (
+                  <p key={s.sense} className="text-[11.5px] text-mist-400">
+                    <span className={s.likely ? "text-mint-300" : "text-cyan-300"}>{s.sense}</span>
+                    {s.likely && <span className="ml-1.5 rounded-full bg-mint-900 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-mint-300">likely here</span>}
+                    <span className="text-mist-500"> — {s.alts.join(", ")}</span>
+                  </p>
                 ))}
               </div>
             )}
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {synonymsFor(pop.word).map((s) => (
-                <button key={"s" + s} onClick={() => replaceWord(allNext, s)} className="rounded-full border border-mint-600/40 bg-mint-900/40 px-2.5 py-1 text-[11px] text-mint-300 hover:bg-mint-900">{s}</button>
-              ))}
+              {(() => {
+                const top = senses?.[0]?.alts ?? [];
+                const merged = [...top, ...synonymsFor(pop.word)].filter((v, i, arr) => arr.indexOf(v) === i);
+                return merged.map((s) => {
+                  const contextual = top.includes(s);
+                  return (
+                    <button key={"s" + s} onClick={() => replaceWord(allNext, s)} title={contextual ? "Ranked for this sentence" : "General synonym"}
+                      className={"rounded-full border px-2.5 py-1 text-[11px] transition-colors " + (contextual ? "border-mint-600/60 bg-mint-900/60 text-mint-300 hover:bg-mint-900" : "border-mint-600/40 bg-mint-900/40 text-mint-300/80 hover:bg-mint-900")}>
+                      {s}
+                    </button>
+                  );
+                });
+              })()}
               {(ants ?? []).map((s) => (
                 <button key={"a" + s} onClick={() => replaceWord(allNext, s)} className="rounded-full border border-coral-500/40 bg-coral-900/30 px-2.5 py-1 text-[11px] text-coral-300 hover:bg-coral-900/60" title="Antonym">¬ {s}</button>
               ))}
