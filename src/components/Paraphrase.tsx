@@ -19,6 +19,7 @@ interface Validation {
   pipeline: ValidationStep[];
   sourceFixes: SourceFix[];
   outputUnknown: string[];
+  prefixed: SourceFix[]; // typos the engine repaired in the source before rewriting
 }
 
 const STAGES = ["Masking protected text…", "Sampling syntax…", "Swapping lexicon…", "Classifying changes…"];
@@ -92,7 +93,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
 
     setTimeout(() => {
       const scopeText = useScope.kind === "full" ? app.doc : sourceParas[useScope.index] ?? "";
-      const rw = rewriteStructured(scopeText, mode, useSeed, preserve);
+      const rw = rewriteStructured(scopeText, mode, useSeed, preserve, app.settings.dialect);
       const finalTextAll = assembleFrom(rw, {});
       const compareSource = useScope.kind === "full" ? app.doc : scopeText;
 
@@ -156,7 +157,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
         { step: "Named-entity preservation", ok: droppedCaps.length === 0, detail: droppedCaps.length ? "dropped: " + droppedCaps.slice(0, 4).join(", ") : "all names retained" },
         { step: "Number / date preservation", ok: droppedNums.length === 0, detail: droppedNums.length ? "dropped: " + droppedNums.slice(0, 4).join(", ") : "all figures retained" },
       ];
-      setValidation({ pipeline, sourceFixes, outputUnknown: outUnknown });
+      setValidation({ pipeline, sourceFixes, outputUnknown: outUnknown, prefixed: rw.prefixed.map((p) => ({ word: p.from, fix: p.to })) });
 
       setRunning(false);
       app.log("engine", "Structured rewrite (" + active.label + ") over " + (useScope.kind === "full" ? "document" : "¶" + (useScope.index + 1)));
@@ -491,6 +492,15 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
                     </button>
                   </React.Fragment>
                 ))} — flagged by the spell engine before rewriting. Click to apply the top suggestion in the source.
+              </p>
+            )}
+            {validation.prefixed.length > 0 && (
+              <p className="mt-2 rounded-md border border-mint-600/25 bg-mint-900/20 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-mist-300">
+                <span className="font-semibold text-mint-300">Auto-corrected before rewriting:</span>{" "}
+                {validation.prefixed.map((f, i) => (
+                  <span key={f.word} className="font-mono text-mint-300">{i > 0 && ", "}{f.word} → {f.fix}</span>
+                ))}
+                {" "}(high-confidence typos repaired so the rewrite does not reproduce them; your source document is untouched unless you apply the fix above).
               </p>
             )}
             <p className="mt-3 text-[10.5px] leading-relaxed text-mist-600">

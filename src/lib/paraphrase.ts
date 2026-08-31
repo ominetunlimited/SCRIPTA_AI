@@ -6,9 +6,11 @@
 
 import {
   splitBodyReferences, FILLERS, SYN_FORMAL, SYN_PLAIN,
-  GB_TO_US, US_TO_GB, EXPANSIONS, CONTRACTIONS,
+  GB_TO_US, US_TO_GB, EXPANSIONS, CONTRACTIONS, MISSPELLINGS,
 } from "./data";
 import { splitSentences } from "./analysis";
+import { classifyToken, collectSpelling } from "./spell";
+import { PROPER_NOUNS } from "./dictionary";
 
 export type RewriteMode =
   | "standard" | "academic" | "professional" | "natural" | "concise" | "expanded" | "creative"
@@ -311,6 +313,7 @@ export interface StructuredRewrite {
   seed: number;
   paragraphs: ParagraphPair[];
   tail: string; // references or other preserved trailing blocks, untouched
+  prefixed: { from: string; to: string }[]; // source typos repaired before rewriting
 }
 
 export const CHANGE_META: Record<Exclude<ChangeType, "none">, { label: string; color: string; chip: string; desc: string }> = {
@@ -412,31 +415,163 @@ export function classifyChange(original: string, rewritten: string): { type: Cha
 
 let scId = 0;
 
-export function rewriteSentences(text: string, mode: RewriteMode, seed: number, preserve: PreserveOpts): SentenceChange[] {
-  const { masked, state } = maskText(text, preserve);
+// Correct high-confidence typos in the source BEFORE rewriting, so the
+// paraphrase never inherits or reproduces a misspelling such as "userr".
+export function prefixTypos(text: string, dialect: "british" | "american" = "british"): { text: string; fixes: { from: string; to: string }[] } {
+  const fixes: { from: string; to: string }[] = [];
+  const hits = collectSpelling(text, [], PROPER_NOUNS, (w) => MISSPELLINGS[w], new Set<number>(), dialect);
+  let out = text;
+  for (const h of hits) {
+    if (h.category !== "typo" || !h.replacement || h.confidence < 0.7) continue;
+    const re = new RegExp("\\b" + h.match.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
+    if (re.test(out)) {
+      out = out.replace(re, h.replacement);
+      fixes.push({ from: h.match, to: h.replacement });
+    }
+  }
+  return { text: out, fixes };
+}
+
+// A paraphrase must actually paraphrase. If the rewrite is identical (or
+// near-identical) to the source, apply a deterministic, meaning-preserving
+// transformation so the studio never returns a copy-paste. Protected material
+// is masked before this runs, so it cannot be disturbed.
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+const cap = (x: string) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
+const lower = (x: string) => (x ? x.charAt(0).toLowerCase() + x.slice(1) : x);
+
+// Irregular past participles for active→passive conversion.
+const PARTICIPLES: Record<string, string> = {
+  sent: "sent", wrote: "written", written: "written", took: "taken", taken: "taken",
+  gave: "given", given: "given", made: "made", found: "found", told: "told",
+  showed: "shown", shown: "shown", knew: "known", known: "known", thought: "thought",
+  built: "built", bought: "bought", brought: "brought", kept: "kept", left: "left",
+  lost: "lost", paid: "paid", said: "said", sold: "sold", set: "set", put: "put",
+  read: "read", understood: "understood", held: "held", did: "done", done: "done",
+  drove: "driven", driven: "driven", ate: "eaten", eaten: "eaten", heard: "heard",
+  hid: "hidden", hidden: "hidden", led: "led", meant: "meant", met: "met",
+  rose: "risen", risen: "risen", saw: "seen", seen: "seen", sought: "sought",
+  shook: "shaken", shaken: "shaken", sang: "sung", sung: "sung", spoke: "spoken",
+  spoken: "spoken", spent: "spent", stood: "stood", stole: "stolen", stolen: "stolen",
+  taught: "taught", threw: "thrown", thrown: "thrown", wore: "worn", worn: "worn",
+  won: "won", wrote2: "written", chose: "chosen", chosen: "chosen", broke: "broken",
+  broken: "broken", forgot: "forgotten", forgotten: "forgotten", got: "gotten",
+};
+
+const DETS2 = new Set(["the", "a", "an", "this", "that", "these", "those", "my", "our", "their", "his", "her", "its"]);
+
+// Active → passive for simple transitive sentences: a reliable, meaning-
+// preserving structural change. "The user submitted the report." becomes
+// "The report was submitted by the user."
+function toPassive(sentence: string): string {
+  const m = sentence.match(/^([^.!?]+?)([.!?])\s*$/);
+  if (!m) return sentence;
+  const core = m[1].trim();
+  const end = m[2];
+  // Skip sentences already passive or with auxiliaries that complicate voice.
+  if (/\b(was|were|been|being|is|are|has|have|had|will|would|can|could|should)\b/i.test(core)) return sentence;
+  const tokens = core.split(/\s+/);
+  if (tokens.length < 4) return sentence;
+  for (let vi = 1; vi < tokens.length - 2; vi++) {
+    const v = tokens[vi].toLowerCase().replace(/[^a-z]/g, "");
+    const part = PARTICIPLES[v] ?? (/[a-z]+ed$/.test(v) ? v : null);
+    if (!part) continue;
+    let object = tokens.slice(vi + 1);
+    if (!DETS2.has(object[0].toLowerCase())) continue;
+    // Keep a trailing adverb out of the promoted object ("...the document
+    // yesterday." → "The document was submitted by the user yesterday.").
+    const ADV = new Set(["yesterday", "today", "tomorrow", "recently", "now", "then", "here", "there", "already", "quickly", "carefully", "finally", "soon", "later", "earlier", "often", "always", "never"]);
+    let adv = "";
+    if (object.length >= 3 && ADV.has(object[object.length - 1].toLowerCase())) {
+      adv = " " + object[object.length - 1];
+      object = object.slice(0, -1);
+    }
+    const subject = tokens.slice(0, vi).join(" ");
+    const obj = object.join(" ");
+    const be = /^(these|those)\b/i.test(obj) ? "were" : "was";
+    return cap(obj) + " " + be + " " + part + " by " + lower(subject) + adv + end;
+  }
+  return sentence;
+}
+
+function guaranteeChange(original: string, mode: RewriteMode, seed: number): string {
+  const formal = mode === "academic" || mode === "legal" || mode === "technical" || mode === "publication";
+  // 1. Lexical swap + filler trim + controlled expansion.
+  let s = stripFillers(original);
+  s = swapLexicon(s, formal ? SYN_FORMAL : SYN_PLAIN, seed);
+  s = applyPairs(s, EXPANSIONS);
+  if (norm(s) !== norm(original)) return s;
+
+  // 2. Clause re-ordering ("X, but Y." → "Y, but X.").
+  const m = original.match(/^([^.!?]+?),\s+(and|but|so|while|although|because)\s+(.+[.!?])$/);
+  if (m) {
+    const reordered = cap(m[3].replace(/[.!?]+$/, "")) + (m[2] === "although" ? ", although " : ", " + m[2] + " ") + lower(m[1].trim()) + ".";
+    if (norm(reordered) !== norm(original)) return reordered;
+  }
+
+  // 3. Active → passive voice conversion.
+  const passive = toPassive(original);
+  if (norm(passive) !== norm(original)) return passive;
+
+  // 4. Second lexical pass with the opposite register bank.
+  s = swapLexicon(original, formal ? SYN_PLAIN : SYN_FORMAL, seed + 11);
+  s = stripFillers(s);
+  return norm(s) === norm(original) ? original : s;
+}
+
+export function rewriteSentences(
+  text: string,
+  mode: RewriteMode,
+  seed: number,
+  preserve: PreserveOpts,
+  dialect: "british" | "american" = "british",
+  ensureChange = true,
+  skipPrefix = false,
+): SentenceChange[] {
+  // 1. Understand & repair the source first (spell pass), unless the caller
+  //    has already run it at document level.
+  const cleaned = skipPrefix ? text : prefixTypos(text, dialect).text;
+
+  // 2. Mask protected material, rewrite, unmask.
+  const { masked, state } = maskText(cleaned, preserve);
   const sources = splitSentences(masked);
   const outText = rewriteBody(masked, mode, seed);
   const rewrites = splitSentences(outText);
   const changes: SentenceChange[] = [];
   const n = Math.max(sources.length, rewrites.length);
   for (let i = 0; i < n; i++) {
-    const original = unmask(sources[i] ?? "", state);
-    const rewritten = unmask(rewrites[i] ?? "", state);
-    const c = classifyChange(sources[i] ?? "", rewrites[i] ?? "");
+    const srcMasked = sources[i] ?? "";
+    let rwMasked = rewrites[i] ?? "";
+    // 3. Guarantee a genuine transformation unless the sentence is trivial.
+    if (ensureChange && rwMasked && srcMasked && norm(rwMasked) === norm(srcMasked) && srcMasked.split(/\s+/).length >= 5) {
+      rwMasked = guaranteeChange(srcMasked, mode, seed + i);
+    }
+    const original = unmask(srcMasked, state);
+    const rewritten = unmask(rwMasked, state);
+    const c = classifyChange(srcMasked, rwMasked);
     changes.push({ id: `sc-${++scId}`, original, rewritten, ...c });
   }
   return changes;
 }
 
-export function rewriteStructured(doc: string, mode: RewriteMode, seed: number, preserve: PreserveOpts): StructuredRewrite {
+export function rewriteStructured(
+  doc: string,
+  mode: RewriteMode,
+  seed: number,
+  preserve: PreserveOpts,
+  dialect: "british" | "american" = "british",
+): StructuredRewrite {
   const { body, references } = splitBodyReferences(doc);
-  const paragraphs = body.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  // Repair source typos once at document level; report what was fixed so the
+  // studio can show it, and so the rewrite never reproduces the error.
+  const pre = prefixTypos(body, dialect);
+  const paragraphs = pre.text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const pairs: ParagraphPair[] = paragraphs.map((p, index) => {
-    const changes = rewriteSentences(p, mode, seed + index * 7, preserve);
+    const changes = rewriteSentences(p, mode, seed + index * 7, preserve, dialect, true, true);
     const aligned = changes.every((c) => c.original && c.rewritten);
     return { index, status: aligned ? "aligned" : "restructured", source: p, changes };
   });
-  return { mode, seed, paragraphs: pairs, tail: references };
+  return { mode, seed, paragraphs: pairs, tail: references, prefixed: pre.fixes };
 }
 
 // Assemble the final text from writer decisions.

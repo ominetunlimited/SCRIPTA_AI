@@ -313,9 +313,56 @@ export interface TokenAssessment {
   why: string; // plain-language explanation for the "Why?" panel
 }
 
+// ---------------------------------------------------------------------------
+// Context slots — suggestions must respect the word's environment (§14, §21).
+// "The userr submitted…" → determiner precedes → noun slot → "user".
+// "between userr and them" → preposition + pronoun parallel → "us".
+// "we userr it daily" → subject pronoun precedes → verb slot → "use".
+// ---------------------------------------------------------------------------
+
+export type SlotKind = "noun" | "pronoun" | "verb" | "neutral";
+export interface SlotCtx { sentence: string; start: number }
+
+const DETS = new Set("the a an this that these those each every some any my your his her its our their another".split(" "));
+const PREPS = new Set("to for with from by at in on of about between among behind beside around against under over without within toward towards upon near".split(" "));
+const SUBJS = new Set("i you he she it we they".split(" "));
+const MODALS = new Set("can could will would should may might must do does did shall".split(" "));
+const CAND_POS: Record<string, "noun" | "pronoun" | "verb"> = {};
+for (const w of "us them me him her you it themselves himself herself ourselves yourself myself".split(" ")) CAND_POS[w] = "pronoun";
+for (const w of "use used uses using reuse".split(" ")) CAND_POS[w] = "verb";
+for (const w of "user users usage usefulness".split(" ")) CAND_POS[w] = "noun";
+
+export function slotAt(ctx: SlotCtx): { slot: SlotKind; clue: string } {
+  const before = ctx.sentence.slice(0, ctx.start).toLowerCase().replace(/[^a-z' ]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const after = ctx.sentence.slice(ctx.start).replace(/^[^ ]+\s*/, "").toLowerCase().replace(/[^a-z' ]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const prev1 = before[before.length - 1] ?? "";
+  if (DETS.has(prev1)) return { slot: "noun", clue: `follows “${prev1}” (determiner) — a noun is expected` };
+  const pronounParallel = /^(and|or|nor|but)$/.test(after[0] ?? "") && CAND_POS[after[1] ?? ""] === "pronoun";
+  if (prev1 === "between" || prev1 === "among" || pronounParallel) return { slot: "pronoun", clue: pronounParallel ? `parallels the pronoun “${after[1]}” — a pronoun is expected` : `object of “${prev1}” — a pronoun is expected` };
+  if (SUBJS.has(prev1) || MODALS.has(prev1) || prev1 === "to") return { slot: "verb", clue: `follows “${prev1}” — a verb is expected` };
+  if (PREPS.has(prev1)) return { slot: "noun", clue: `object of the preposition “${prev1}” — a noun is expected` };
+  return { slot: "neutral", clue: "sentence position" };
+}
+
+// Rank candidates by edit distance adjusted for the grammatical slot.
+// A slot match scales distance down sharply; a mismatch penalises, so
+// "between userr and them" resolves to "us" while "The userr" resolves to
+// "user" even though both are close by raw edit distance.
+export function rankForSlot(candidates: string[], raw: string, slot: SlotKind): string[] {
+  const w = raw.toLowerCase();
+  const scored = candidates.map((c) => {
+    const dist = damerau(w, c.toLowerCase(), 4);
+    const pos = CAND_POS[c.toLowerCase()];
+    const s = pos === undefined || slot === "neutral" ? dist : pos === slot ? dist * 0.3 : dist + 0.75;
+    return { c, s };
+  });
+  scored.sort((a, b) => a.s - b.s);
+  return scored.map((x) => x.c);
+}
+
 export function classifyToken(
   raw: string,
-  opts: { userDict?: Set<string>; properNouns?: Set<string>; dialect?: "british" | "american"; original?: string },
+  opts: { userDict?: Set<string>; properNouns?: Set<string>; dialect?: "british" | "american"; original?: string; context?: SlotCtx },
 ): TokenAssessment {
   const w = raw.toLowerCase().replace(/’/g, "'");
   const original = opts.original ?? raw;
@@ -332,8 +379,16 @@ export function classifyToken(
     return { category: "known", confidence: 1, suggestions: [], replacement: "", why: "Present in the selected English dictionary (including inflected forms)." };
   }
 
-  // Not in any layer. Decide: typo vs unfamiliar.
-  const suggestions = suggestFor(raw, 4, opts.dialect ?? "british");
+  // Not in any layer. Decide: typo vs unfamiliar. Suggestions are re-ranked
+  // against the grammatical slot so the environment decides between "user",
+  // "use" and "us" rather than raw edit distance alone.
+  let suggestions = suggestFor(raw, 6, opts.dialect ?? "british");
+  let slotNote = "";
+  if (opts.context) {
+    const { slot, clue } = slotAt(opts.context);
+    suggestions = rankForSlot(suggestions, raw, slot);
+    if (slot !== "neutral") slotNote = " " + clue.charAt(0).toUpperCase() + clue.slice(1) + ".";
+  }
   const best = suggestions[0] ?? "";
   const startsCapital = /^[A-Z]/.test(original);
   const hasClose = best !== "" && damerau(w, best, 2) <= (w.length <= 5 ? 1 : 2);
@@ -348,7 +403,7 @@ export function classifyToken(
       confidence,
       suggestions,
       replacement: confidence >= 0.7 ? replacement : "",
-      why: `“${raw}” is not in the ${opts.dialect === "american" ? "American" : "British"} English dictionary. “${best}” is the closest match by edit distance (${dist} edit${dist === 1 ? "" : "s"} away).`,
+      why: `“${raw}” is not in the ${opts.dialect === "american" ? "American" : "British"} English dictionary. “${best}” is the best match by edit distance (${dist} edit${dist === 1 ? "" : "s"} away), ranked for this sentence.${slotNote}`,
     };
   }
 
@@ -409,17 +464,28 @@ const usSet = (): Set<string> => (_us ??= new Set(EN_US.split(/\s+/).filter((x) 
 // Locale-aware ranking (§14): equal-distance candidates are ordered so the
 // spelling that matches the selected English variety wins. `analize` therefore
 // resolves to `analyse` under British and `analyze` under American.
-export function suggestFor(raw: string, max = 4, locale: "british" | "american" = "british"): string[] {
+// Slot-sensitive function words are always in the candidate pool (no distance
+// cap) so pronoun/verb slots can win even when farther by raw edit distance.
+const FUNCTION_POOL =
+  "us them me him her you it use used uses using user users the and or but if to of in on at by for with was were are is be been has have had do does did not we they he she".split(" ");
+
+export function suggestFor(raw: string, max = 6, locale: "british" | "american" = "british"): string[] {
   const w = raw.toLowerCase();
   if (w.length < 3 || w.length > 24) return [];
-  const cap = w.length <= 5 ? 1 : 2;
+  const cap = w.length <= 4 ? 1 : w.length <= 8 ? 2 : 3;
   const bucket = byFirst().get(w[0]) ?? [];
   const localeSet = locale === "british" ? gbSet() : usSet();
   const scored: { word: string; dist: number; localeHit: number }[] = [];
+  const seen = new Set<string>();
   for (const c of bucket) {
     if (Math.abs(c.length - w.length) > cap) continue;
     const dist = damerau(w, c, cap);
-    if (dist <= cap) scored.push({ word: c, dist, localeHit: localeSet.has(c) ? 1 : 0 });
+    if (dist <= cap && !seen.has(c)) { seen.add(c); scored.push({ word: c, dist, localeHit: localeSet.has(c) ? 1 : 0 }); }
+  }
+  for (const c of FUNCTION_POOL) {
+    if (seen.has(c) || c === w) continue;
+    const dist = damerau(w, c, 4);
+    if (dist <= 3) { seen.add(c); scored.push({ word: c, dist, localeHit: 0 }); }
   }
   scored.sort((a, b) => a.dist - b.dist || b.localeHit - a.localeHit);
   return scored.slice(0, max).map((s) => s.word);
@@ -480,7 +546,13 @@ export function collectSpelling(
     }
 
     // Layered classification: user dict → proper noun → lexicon → typo → unfamiliar.
-    const a = classifyToken(token, { userDict, properNouns, dialect, original: token });
+    // The surrounding sentence is passed in so suggestions respect the slot.
+    let sStart = idx;
+    while (sStart > 0 && !/[.!?¶\n]/.test(text[sStart - 1])) sStart--;
+    let sEnd = idx + token.length;
+    while (sEnd < text.length && !/[.!?\n]/.test(text[sEnd])) sEnd++;
+    const sentence = text.slice(sStart, sEnd);
+    const a = classifyToken(token, { userDict, properNouns, dialect, original: token, context: { sentence, start: idx - sStart } });
     if (a.category === "known" || a.category === "user-approved" || a.category === "proper-noun" || a.category === "technical-term" || a.category === "local-word") continue;
     if (a.category === "unfamiliar") {
       // Soft signal only — never presented as a definite error, never auto-fixed.

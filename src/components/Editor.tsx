@@ -4,7 +4,7 @@ import { timeAgo } from "../state";
 import type { Issue } from "../lib/analysis";
 import { rewriteSentences, type RewriteMode } from "../lib/paraphrase";
 import { lookupLocal, sensesOf, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
-import { suggestFor } from "../lib/spell";
+import { suggestFor, slotAt, rankForSlot, type SlotCtx } from "../lib/spell";
 import { SYN_FORMAL, SYN_PLAIN } from "../lib/data";
 import { PanelHead, IcPen, IcCheck, IcRestore, IcClock, IcSearch, IcLayers, IcX, SevDot } from "./ui";
 
@@ -299,8 +299,19 @@ export default function Editor({ app }: { app: AppCtx }) {
   const phraseAlt = pop ? PHRASE_ALTS[pop.word.toLowerCase()] : null;
   const ants = pop ? ANTONYMS[pop.word.toLowerCase()] : null;
 
-  const spellingAlts = (i: Issue): string[] =>
-    i.kind === "spelling" && i.match ? suggestFor(i.match).filter((s) => s !== i.replacement?.toLowerCase()).slice(0, 3) : [];
+  // Contextual alternatives: rank candidates against the grammatical slot the
+  // word occupies, so the environment (not raw edit distance) picks the fix.
+  const spellingAlts = (i: Issue): string[] => {
+    if (i.kind !== "spelling" || !i.match) return [];
+    let sStart = i.index;
+    while (sStart > 0 && !/[.!?¶\n]/.test(app.doc[sStart - 1])) sStart--;
+    let sEnd = i.index + i.match.length;
+    while (sEnd < app.doc.length && !/[.!?\n]/.test(app.doc[sEnd])) sEnd++;
+    const ctx: SlotCtx = { sentence: app.doc.slice(sStart, sEnd), start: i.index - sStart };
+    const { slot } = slotAt(ctx);
+    const ranked = rankForSlot(suggestFor(i.match, 6, app.settings.dialect), i.match, slot);
+    return ranked.filter((s) => s !== i.replacement?.toLowerCase()).slice(0, 3);
+  };
 
   // ---- undo / redo / committed edits ------------------------------------------
   const pushHist = (prev: string) => {
@@ -354,12 +365,10 @@ export default function Editor({ app }: { app: AppCtx }) {
     if (text.split(/\s+/).length < 3) return null;
     return { start: s, end: e, text };
   };
-  const rewriteAtCaret = (mode: RewriteMode, label: string) => {
-    const ta = taRef.current;
-    if (!ta) return;
-    const range = sentenceAt(ta.selectionStart);
-    if (!range) { app.toast("Place the caret inside a sentence first.", "warn"); return; }
-    const out = rewriteSentences(range.text, mode, 4, { citations: true, terminology: true, quotations: true });
+  const rewriteRange = (idx: number, mode: RewriteMode, label: string) => {
+    const range = sentenceAt(idx);
+    if (!range) { app.toast("Could not locate the sentence to rewrite.", "warn"); return; }
+    const out = rewriteSentences(range.text, mode, 4, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
     const rewritten = out.map((c) => c.rewritten || c.original).join(" ");
     if (rewritten === range.text) { app.toast("That sentence is already tight in “" + label + "”.", "warn"); return; }
     const before = app.doc;
@@ -367,6 +376,11 @@ export default function Editor({ app }: { app: AppCtx }) {
     app.recordChange({ engine: "voice", operation: label + " · 1 sentence", reason: "Voice engine · " + mode, before, after });
     commit(after, label + ": 1 sentence");
     app.toast(label + " applied to the sentence.");
+  };
+  const rewriteAtCaret = (mode: RewriteMode, label: string) => {
+    const ta = taRef.current;
+    if (!ta) return;
+    rewriteRange(ta.selectionStart, mode, label);
   };
 
   return (
@@ -678,6 +692,18 @@ export default function Editor({ app }: { app: AppCtx }) {
                             <button onClick={() => ignoreIssue(i)} className="rounded border border-transparent px-2 py-1 text-[10.5px] text-mist-600 hover:text-mist-300">
                               Ignore
                             </button>
+                            {(i.kind === "clarity" || i.kind === "rhythm" || i.kind === "grammar" || i.kind === "wordiness" || i.kind === "passive" || i.kind === "style") && (
+                              <>
+                                <button onClick={() => rewriteRange(i.index, "natural", "Rewrite sentence")}
+                                  className="rounded border border-cyan-500/40 px-2 py-1 text-[10.5px] text-cyan-300 hover:bg-cyan-900/50">
+                                  Rewrite
+                                </button>
+                                <button onClick={() => rewriteRange(i.index, "concise", "Make concise")}
+                                  className="rounded border border-ink-600 px-2 py-1 text-[10.5px] text-mist-400 hover:text-mist-200">
+                                  Concise
+                                </button>
+                              </>
+                            )}
                             {i.replacement === "" && <span className="font-mono text-[9px] uppercase tracking-wider text-mist-600">manual review</span>}
                           </div>
                         </li>
