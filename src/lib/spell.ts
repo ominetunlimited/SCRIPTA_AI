@@ -305,6 +305,17 @@ export type TokenCategory =
   | "known" | "user-approved" | "proper-noun" | "technical-term" | "local-word"
   | "typo" | "unfamiliar";
 
+// Standard English contractions. Their stems ("don", "isn", "couldn"…) are not
+// dictionary words, so they must be recognised as whole forms — otherwise every
+// contraction would be flagged as an unknown word.
+const CONTRACTIONS = new Set(
+  ("can't cannot don't doesn't didn't isn't aren't wasn't weren't hasn't haven't hadn't " +
+   "won't wouldn't couldn't shouldn't mustn't needn't mightn't shan't " +
+   "it's that's there's what's who's how's where's when's why's he's she's let's here's one's " +
+   "i'm you're we're they're i've you've we've they've i'll you'll he'll she'll we'll they'll " +
+   "i'd you'd he'd she'd we'd they'd ain't y'all 'tis 'twas o'clock ma'am").split(/\s+/),
+);
+
 export interface TokenAssessment {
   category: TokenCategory;
   confidence: number; // 0..1 that the classification is correct
@@ -377,6 +388,9 @@ export function classifyToken(
   }
   if (isLexiconWord(w)) {
     return { category: "known", confidence: 1, suggestions: [], replacement: "", why: "Present in the selected English dictionary (including inflected forms)." };
+  }
+  if (CONTRACTIONS.has(w)) {
+    return { category: "known", confidence: 1, suggestions: [], replacement: "", why: "Standard English contraction." };
   }
 
   // Not in any layer. Decide: typo vs unfamiliar. Suggestions are re-ranked

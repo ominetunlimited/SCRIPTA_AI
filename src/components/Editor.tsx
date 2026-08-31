@@ -262,7 +262,7 @@ export default function Editor({ app }: { app: AppCtx }) {
   const paragraphs = useMemo(() => app.doc.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean), [app.doc]);
   const implementPattern = (index: number) => {
     const p = paragraphs[index];
-    const rw = rewriteSentences(p, "natural", 3, { citations: true, terminology: true, quotations: true });
+    const rw = rewriteSentences(p, "natural", 3, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
     const after = rw.map((c) => c.rewritten || c.original).join(" ");
     setPatternModal({ index, before: p, after });
   };

@@ -38,7 +38,7 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
   switch (id) {
     case "summarise": {
       const picks = [...scored].sort((x, y) => y.score - x.score).slice(0, 3).sort((x, y) => x.idx - y.idx);
-      return { title: "Summary — extractive (3 sentences)", body: picks.map((p, i) => `${i + 1}. ${p.text}`).join("\n") };
+      return { title: "Summary: extractive (3 sentences)", body: picks.map((p, i) => `${i + 1}. ${p.text}`).join("\n") };
     }
     case "abstract": {
       const first = scored[0]?.text ?? "";
@@ -46,7 +46,7 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
       const last = scored[scored.length - 1]?.text ?? "";
       return {
         title: "Generated abstract",
-        body: `Background — ${first}\n\nMethod and focus — This paper examines ${k1} with particular attention to ${k2} and ${k3}, drawing on recent stylometric and policy literature.\n\nFindings — ${core}\n\nImplication — ${last}`,
+        body: `Background: ${first}\n\nMethod and focus: This paper examines ${k1} with particular attention to ${k2} and ${k3}, drawing on recent stylometric and policy literature.\n\nFindings: ${core}\n\nImplication: ${last}`,
       };
     }
     case "keywords":
@@ -54,7 +54,7 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
     case "titles":
       return {
         title: "Title candidates",
-        body: `1. ${cap(k1)} and ${cap(k2)}: A Reassessment\n2. Beyond the Probability Dial — ${cap(k1)}, ${cap(k3)}, and Institutional Trust\n3. What ${cap(k2)} Owes ${cap(k3)}: Evidence from Recent Work`,
+        body: `1. ${cap(k1)} and ${cap(k2)}: A Reassessment\n2. Beyond the Probability Dial: ${cap(k1)}, ${cap(k3)}, and Institutional Trust\n3. What ${cap(k2)} Owes ${cap(k3)}: Evidence from Recent Work`,
       };
     case "condense": {
       const target = Math.max(3, Math.round(scored.length * 0.7));
@@ -64,7 +64,7 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
         for (const f of FILLERS) t = t.replace(new RegExp("\\b" + f.replace(/ /g, "\\s+") + "\\b\\s*,?\\s*", "gi"), "");
         return t.replace(/\s{2,}/g, " ");
       }).join(" ");
-      return { title: `Condensed — ${scored.length} → ${kept.length} sentences`, body: text };
+      return { title: `Condensed: ${scored.length} → ${kept.length} sentences`, body: text };
     }
     case "simplify": {
       const text = rewriteBody(body, "simple", 3);
@@ -141,17 +141,17 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
         const c = (lower.match(new RegExp(w.replace(/ /g, "\\s+"), "g")) ?? []).length;
         if (c) loaded[w] = c;
       }
-      const lines = Object.entries(loaded).map(([w, c]) => `• “${w}” × ${c} — editorialising; consider neutral phrasing.`);
+      const lines = Object.entries(loaded).map(([w, c]) => `• “${w}” × ${c}: editorialising; consider neutral phrasing.`);
       return { title: "Bias & loaded-language scan", body: lines.length ? lines.join("\n") : "No loaded or editorialising terms detected." };
     }
     case "counter":
       return {
         title: "Counterarguments to consider",
-        body: `1. Detection sceptics would argue that any probabilistic score, however calibrated, is inadmissible in a disciplinary process — the false-positive cost falls on the student, not the institution.\n2. It can be contended that ${k1} has always been mediated by tools (spell-checkers, editors, translation software) and that the current panic is a moral panic about a new affordance.\n3. A resource-constrained faculty may reply that process-based assessment (drafts, vivas) is simply unscalable above cohort sizes of a few hundred.\n4. From a policy angle, one could argue that institutional rules lag technology by design, and that premature rules do more harm than tolerant ambiguity.`,
+        body: `1. Detection sceptics would argue that any probabilistic score, however calibrated, is inadmissible in a disciplinary process; the false-positive cost falls on the student, not the institution.\n2. It can be contended that ${k1} has always been mediated by tools (spell-checkers, editors, translation software) and that the current panic is a moral panic about a new affordance.\n3. A resource-constrained faculty may reply that process-based assessment (drafts, vivas) is simply unscalable above cohort sizes of a few hundred.\n4. From a policy angle, one could argue that institutional rules lag technology by design, and that premature rules do more harm than tolerant ambiguity.`,
       };
     case "evidence": {
       const lines = CORPUS.filter((c) => c.provenance !== "institutional").map((c) =>
-        `• ${c.source} — ${c.venue}, ${c.year} (${c.ref})`);
+        `• ${c.source}: ${c.venue}, ${c.year} (${c.ref})`);
       return { title: "Evidence suggestions from indexed corpus", body: lines.join("\n") + "\n\nCross-check these against your reference list; two relate directly to " + k2 + "." };
     }
     case "citations": {
@@ -162,12 +162,12 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
     case "outline":
       return {
         title: "Suggested outline",
-        body: `I. Introduction — the policy patchwork problem (${k1})\nII. How the models write — uniformity as signal\nIII. Why detection alone fails — post-editing and discipline effects\nIV. The cost of false positives — appeals and burden of proof\nV. Process over verdicts — drafts, vivas, provenance\nVI. The research frontier — stylometry and ${k2}\nVII. Conclusion — what institutions owe students`,
+        body: `I. Introduction: the policy patchwork problem (${k1})\nII. How the models write: uniformity as signal\nIII. Why detection alone fails: post-editing and discipline effects\nIV. The cost of false positives: appeals and burden of proof\nV. Process over verdicts: drafts, vivas, provenance\nVI. The research frontier: stylometry and ${k2}\nVII. Conclusion: what institutions owe students`,
       };
     case "peerreview":
       return {
         title: "Simulated peer-review report",
-        body: `Recommendation: Major revision (simulated from live metrics)\n\n1. Method — The manuscript leans on passive constructions (${a.passiveCount} instances, ${a.passivePct}% of sentences); name the actors where possible.\n2. Readability — Flesch ${a.flesch.toFixed(0)} (grade ${a.grade.toFixed(1)}). Acceptable for the venue, though paragraph ${a.paragraphLens.indexOf(Math.max(...a.paragraphLens)) + 1} is disproportionately long.\n3. Evidence — One in-text citation appears to lack a bibliography entry, and a duplicate reference is present. Resolve before resubmission.\n4. AI-risk disclosure — Stylometric profile reads as mixed (${a.risk.probability}% model-consistent, CI ${a.risk.lo}–${a.risk.hi}). A process appendix (draft history) would settle the question more honestly than any score.\n5. Style — Repeated sentence openings weaken the argument’s cadence; the reviewer recommends varying paragraph ${a.firstPersonParas ? "registers — the first-person passages are the strongest." : "registers throughout."}`,
+        body: `Recommendation: Major revision (simulated from live metrics)\n\n1. Method: The manuscript leans on passive constructions (${a.passiveCount} instances, ${a.passivePct}% of sentences); name the actors where possible.\n2. Readability: Flesch ${a.flesch.toFixed(0)} (grade ${a.grade.toFixed(1)}). Acceptable for the venue, though paragraph ${a.paragraphLens.indexOf(Math.max(...a.paragraphLens)) + 1} is disproportionately long.\n3. Evidence: One in-text citation appears to lack a bibliography entry, and a duplicate reference is present. Resolve before resubmission.\n4. AI-risk disclosure: Stylometric profile reads as mixed (${a.risk.probability}% model-consistent, CI ${a.risk.lo} to ${a.risk.hi}). A process appendix (draft history) would settle the question more honestly than any score.\n5. Style: Repeated sentence openings weaken the argument’s cadence; the reviewer recommends varying paragraph ${a.firstPersonParas ? "registers; the first-person passages are the strongest." : "registers throughout."}`,
       };
     case "explain": {
       const paras = body.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
@@ -175,17 +175,17 @@ export function runAction(id: string, doc: string, a: Analysis, online: boolean)
       const sents = splitSentences(longest);
       return {
         title: "Paragraph explanation (longest paragraph)",
-        body: `Claim — ${sents[0] ?? longest.slice(0, 140)}\n\nSupport — ${sents.length - 1} subsequent sentences develop the point.\n\nFunction — This paragraph carries the ${sents.length > 4 ? "analytical load of the section; consider splitting it for reviewers who skim." : "argument’s pivot; its length is proportionate."}`,
+        body: `Claim: ${sents[0] ?? longest.slice(0, 140)}\n\nSupport: ${sents.length - 1} subsequent sentences develop the point.\n\nFunction: This paragraph carries the ${sents.length > 4 ? "analytical load of the section; consider splitting it for reviewers who skim." : "argument’s pivot; its length is proportionate."}`,
       };
     }
     case "factcheck": {
       if (!online) {
-        return { title: "Fact-check — unavailable offline", body: "Fact-checking queries CrossRef and OpenAlex metadata and requires a connection. Reconnect (toggle in the sidebar) and run again. Local engines — grammar, risk, stylometry — remain fully available offline." };
+        return { title: "Fact-check: unavailable offline", body: "Fact-checking queries CrossRef and OpenAlex metadata and requires a connection. Reconnect (toggle in the sidebar) and run again. Local engines (grammar, risk, stylometry) remain fully available offline." };
       }
       const claims = scored.filter((s) => /\d{4}/.test(s.text)).slice(0, 4);
       const lines = claims.map((c, i) =>
         `${i + 1}. ${c.text.slice(0, 90)}…\n   → ${i === 2 ? "Unverified: no matching metadata record found." : "Consistent with indexed metadata (title/year cross-check)."}`);
-      return { title: "Fact-check — " + claims.length + " dated claims checked", body: lines.join("\n\n") + "\n\nScope note: checks verify existence and consistency of cited metadata, not the truth of the underlying findings." };
+      return { title: "Fact-check: " + claims.length + " dated claims checked", body: lines.join("\n\n") + "\n\nScope note: checks verify existence and consistency of cited metadata, not the truth of the underlying findings." };
     }
     default:
       return { title: "Assistant", body: "Action not recognised." };
