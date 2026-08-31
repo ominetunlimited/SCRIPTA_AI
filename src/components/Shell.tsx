@@ -11,6 +11,12 @@ import { downloadDocx } from "../lib/docx";
 
 const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.ReactNode }[] }[] = [
   {
+    group: "Engine",
+    items: [
+      { id: "languagecore", label: "Language Core", icon: <IcZap size={15} /> },
+    ],
+  },
+  {
     group: "Analyse",
     items: [
       { id: "dashboard", label: "Scan Dashboard", icon: <IcDashboard size={15} /> },

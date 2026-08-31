@@ -14,6 +14,9 @@ export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "styl
 
 export type WritingModeLite = "general" | "academic" | "creative" | "journalist";
 
+// Set on every analysis pass; the Language Core panel displays it.
+export let GRAMMAR_RULES_COUNT = 0;
+
 export type RiskBand = "low" | "moderate" | "elevated" | "high" | "inconclusive";
 
 export interface ParagraphRisk {
@@ -250,6 +253,7 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
     { re: /\b(advices|furnitures|equipments|luggages|knowledges|researches)\b/gi, sev: "medium", kind: "grammar", msg: (x) => `“${x.replace(/s$/, "")}” is uncountable; drop the plural “s”.`, fix: (x) => x.replace(/s\b/i, "") },
   ];
 
+  GRAMMAR_RULES_COUNT = rules.length;
   for (const r of rules) {
     r.re.lastIndex = 0;
     let mm: RegExpExecArray | null;

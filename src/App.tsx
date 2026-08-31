@@ -20,6 +20,7 @@ import AssistantPanel from "./components/Assistant";
 import Anywhere from "./components/Anywhere";
 import Resources from "./components/Resources";
 import SessionGate from "./components/SessionGate";
+import LanguageCore from "./components/LanguageCore";
 
 let toastId = 1;
 let versionId = 1;
@@ -208,6 +209,7 @@ export default function App() {
           {module === "assistant" && <AssistantPanel app={app} />}
           {module === "anywhere" && <Anywhere app={app} />}
           {module === "resources" && <Resources app={app} />}
+          {module === "languagecore" && <LanguageCore app={app} />}
         </div>
       </Shell>
       <ToastHost toasts={toasts} dismiss={dismissToast} />

@@ -5,7 +5,7 @@ import type { LanguageAnalysis } from "./lib/linguistics";
 export type ModuleId =
   | "dashboard" | "editor" | "risk" | "originality" | "research"
   | "fingerprint" | "sentences" | "paraphrase" | "assistant" | "anywhere"
-  | "resources";
+  | "resources" | "languagecore";
 
 export type WritingMode = "general" | "academic" | "creative" | "journalist";
 
