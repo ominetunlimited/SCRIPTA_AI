@@ -1,11 +1,12 @@
 import type { Analysis } from "./lib/analysis";
 import type { ResearchReport } from "./lib/research";
 import type { LanguageAnalysis } from "./lib/linguistics";
+import type { AIConfig } from "./lib/aiGateway";
 
 export type ModuleId =
   | "dashboard" | "editor" | "risk" | "originality" | "research"
   | "fingerprint" | "sentences" | "paraphrase" | "assistant" | "anywhere"
-  | "resources" | "languagecore";
+  | "resources" | "languagecore" | "lexicon";
 
 export type WritingMode = "general" | "academic" | "creative" | "journalist";
 
@@ -14,6 +15,13 @@ export interface Settings {
   dialect: "british" | "american";
   showCI: boolean;
   writingMode: WritingMode;
+}
+
+export interface DocumentRecord {
+  id: string;
+  title: string;
+  body: string;
+  updatedAt: number;
 }
 
 export interface Version { id: number; label: string; at: number; words: number; text: string }
@@ -36,6 +44,17 @@ export interface AppCtx {
   setDoc: (next: string, auditMsg?: string) => void;
   title: string;
   setTitle: (t: string) => void;
+  documents: DocumentRecord[];
+  activeDocId: string;
+  createDocument: (title: string, body: string) => void;
+  switchDocument: (id: string) => void;
+  deleteDocument: (id: string) => void;
+  docsOpen: boolean;
+  setDocsOpen: (b: boolean) => void;
+  paletteOpen: boolean;
+  setPaletteOpen: (b: boolean) => void;
+  aiConfig: AIConfig;
+  setAiConfig: (cfg: AIConfig) => void;
   module: ModuleId;
   nav: (m: ModuleId) => void;
   online: boolean;

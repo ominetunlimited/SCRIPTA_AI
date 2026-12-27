@@ -4,10 +4,12 @@ import { ENGINE_NAMES, timeAgo } from "../state";
 import {
   IcLogo, IcDashboard, IcPen, IcShield, IcRadar, IcBook, IcShuffle, IcSpark, IcAlign,
   IcGear, IcDownload, IcWifi, IcWifiOff, IcChevron, IcX, IcClock, IcFile, IcZap, IcCheck, IcCopy,
-  IcGlobe, IcLayers, IcMenu, IcUpload, IcRestore,
+  IcGlobe, IcLayers, IcMenu, IcUpload, IcRestore, IcFolder, IcSearch,
 } from "./ui";
 import { buildMarkdown, buildHtml, buildLatex, downloadFile, slug } from "../lib/data";
 import { downloadDocx } from "../lib/docx";
+import { buildBibtex, buildRis, buildAuditJson, buildAnnotatedHtml, openPrintablePdfReport } from "../lib/exports";
+import { AI_PROVIDER_META, type AIProviderId } from "../lib/aiGateway";
 
 const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.ReactNode }[] }[] = [
   {
@@ -21,6 +23,7 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Re
     items: [
       { id: "dashboard", label: "Scan Dashboard", icon: <IcDashboard size={15} /> },
       { id: "editor", label: "Document Editor", icon: <IcPen size={15} /> },
+      { id: "lexicon", label: "Dictionary & Spell", icon: <IcSearch size={15} /> },
       { id: "risk", label: "AI Writing Risk", icon: <IcShield size={15} /> },
       { id: "originality", label: "Originality", icon: <IcRadar size={15} /> },
       { id: "research", label: "Research & Citations", icon: <IcBook size={15} /> },
@@ -71,15 +74,27 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
     return () => document.removeEventListener("mousedown", h);
   }, []);
 
-  const doExport = (fmt: "docx" | "md" | "html" | "latex" | "txt") => {
+  const doExport = (fmt: "pdf" | "docx" | "md" | "html" | "annotated" | "latex" | "bib" | "ris" | "json" | "txt") => {
     const name = slug(app.title);
+    if (fmt === "pdf") {
+      const ok = openPrintablePdfReport(app.title, app.doc, app.settings.dialect, app.analysis, app.research);
+      if (!ok) {
+        app.toast("Allow pop-ups to open the printable PDF report", "warn");
+        setExportOpen(false);
+        return;
+      }
+    }
     if (fmt === "docx") downloadDocx(app.title, app.doc);
     if (fmt === "md") downloadFile(name + ".md", buildMarkdown(app.title, app.doc), "text/markdown");
     if (fmt === "html") downloadFile(name + ".html", buildHtml(app.title, app.doc), "text/html");
+    if (fmt === "annotated") downloadFile(name + "-annotated.html", buildAnnotatedHtml(app.title, app.doc, app.analysis), "text/html");
     if (fmt === "latex") downloadFile(name + ".tex", buildLatex(app.title, app.doc), "application/x-tex");
+    if (fmt === "bib") downloadFile(name + ".bib", buildBibtex(app.research.refs), "application/x-bibtex");
+    if (fmt === "ris") downloadFile(name + ".ris", buildRis(app.research.refs), "application/x-research-info-systems");
+    if (fmt === "json") downloadFile(name + "-audit.json", buildAuditJson(app.title, app.doc, app.settings.dialect, app.settings.writingMode, app.analysis, app.research), "application/json");
     if (fmt === "txt") downloadFile(name + ".txt", app.doc, "text/plain");
     app.log("user", "Exported document as " + fmt.toUpperCase());
-    app.toast("Exported " + name + "." + (fmt === "latex" ? "tex" : fmt));
+    app.toast("Exported " + name + "." + (fmt === "latex" ? "tex" : fmt === "annotated" ? "html" : fmt));
     setExportOpen(false);
   };
 
@@ -195,11 +210,15 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
             <IcMenu size={15} />
           </button>
 
+          <button onClick={() => app.setDocsOpen(true)} className="rounded-md border border-ink-600 bg-ink-800/60 p-1.5 text-mist-300 transition-colors hover:border-mint-600/60 hover:text-mint-300" title="Documents & templates" aria-label="Open documents">
+            <IcFolder size={15} />
+          </button>
+
           <input
             value={app.title}
             onChange={(e) => app.setTitle(e.target.value)}
             onBlur={() => app.title.trim() === "" && app.setTitle("Untitled document")}
-            className="min-w-0 max-w-[240px] flex-1 truncate rounded-md border border-transparent bg-transparent px-2 py-1.5 font-display text-[14px] font-semibold text-mist-100 outline-none transition-colors hover:border-ink-600 focus:border-mint-600/60 focus:bg-ink-800/60 md:max-w-none"
+            className="min-w-0 max-w-[200px] flex-1 truncate rounded-md border border-transparent bg-transparent px-2 py-1.5 font-display text-[14px] font-semibold text-mist-100 outline-none transition-colors hover:border-ink-600 focus:border-mint-600/60 focus:bg-ink-800/60 md:max-w-none"
             aria-label="Document title"
           />
 
@@ -214,15 +233,15 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
           </div>
 
           <div className="hidden items-center gap-1.5 lg:flex">
+            <button onClick={() => app.setPaletteOpen(true)} className="chip cursor-pointer hover:border-mint-600/60 hover:text-mint-300" title="Open command palette (Ctrl+K / Cmd+K)">
+              <IcSearch size={11} /> ⌘K
+            </button>
             <span className="chip" title="Workspace autosaves to this browser and survives refresh">
               <span className="led" />{app.savedAt ? "autosaved " + timeAgo(app.savedAt) : "autosave on"}
             </span>
-            <span className="chip" title="Workspace autosaves to this browser and survives refresh">
-              <span className="led" />{app.savedAt ? "autosaved " + timeAgo(app.savedAt) : "autosave on"}
-            </span>
-            <span className="chip"><IcFile size={11} />{analysis.words} words</span>
-            <span className="chip"><IcClock size={11} />{analysis.readingTimeMin} min read</span>
-            <span className="chip" style={{ color: analysis.risk.probability < 30 ? "#8fedc0" : "#f6be5c" }}>
+            <span className="chip tabular-nums"><IcFile size={11} />{analysis.words} words</span>
+            <span className="chip tabular-nums"><IcClock size={11} />{analysis.readingTimeMin}m</span>
+            <span className="chip tabular-nums" style={{ color: analysis.risk.probability < 30 ? "#8fedc0" : "#f6be5c" }}>
               risk {analysis.risk.probability}%
             </span>
           </div>
@@ -254,18 +273,24 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
                 <IcDownload size={14} /> <span className="hidden md:inline">Export</span> <IcChevron size={12} className={"transition-transform " + (exportOpen ? "rotate-180" : "")} />
               </button>
               {exportOpen && (
-                <div className="anim-rise absolute right-0 top-[calc(100%+6px)] z-50 w-52 rounded-md border border-ink-600 bg-ink-800 p-1 shadow-2xl">
+                <div className="anim-rise absolute right-0 top-[calc(100%+6px)] z-50 w-60 rounded-md border border-ink-600 bg-ink-800 p-1 shadow-2xl">
                 {[
+                  { id: "pdf" as const, label: "Integrity report (PDF / Print)" },
                   { id: "docx" as const, label: "Word document (.docx)" },
+                  { id: "annotated" as const, label: "Annotated review (.html)" },
                   { id: "md" as const, label: "Markdown (.md)" },
+                  { id: "latex" as const, label: "LaTeX article (.tex)" },
+                  { id: "bib" as const, label: "BibTeX bibliography (.bib)" },
+                  { id: "ris" as const, label: "RIS / EndNote / Zotero (.ris)" },
+                  { id: "json" as const, label: "Audit telemetry (.json)" },
                   { id: "html" as const, label: "Styled HTML (.html)" },
-                  { id: "latex" as const, label: "LaTeX (.tex)" },
                   { id: "txt" as const, label: "Plain text (.txt)" },
-                ].map((o) => (                    <button key={o.id} onClick={() => doExport(o.id)}
-                      className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-300 hover:bg-ink-700 hover:text-mist-100">
-                      <IcFile size={13} className="text-mint-500" /> {o.label}
-                    </button>
-                  ))}
+                ].map((o) => (
+                  <button key={o.id} onClick={() => doExport(o.id)}
+                    className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-left text-[12.5px] text-mist-300 hover:bg-ink-700 hover:text-mist-100">
+                    <IcFile size={13} className="text-mint-500" /> {o.label}
+                  </button>
+                ))}
                 </div>
               )}
             </div>
@@ -398,6 +423,54 @@ function SettingsDrawer({ app }: { app: AppCtx }) {
                 ))}
               </div>
             )}
+          </section>
+
+          <section>
+            <p className="overline-label mb-2">AI Provider Gateway (Optional BYO Key)</p>
+            <div className="space-y-2.5 rounded-md border border-ink-700 bg-ink-850 p-3.5">
+              <select
+                value={app.aiConfig.provider}
+                onChange={(e) => {
+                  const provider = e.target.value as AIProviderId;
+                  const meta = AI_PROVIDER_META[provider];
+                  app.setAiConfig({ ...app.aiConfig, provider, model: meta.defaultModel, endpoint: meta.defaultEndpoint });
+                  app.toast("AI provider: " + meta.label);
+                }}
+                className="input-dark text-[12px]"
+              >
+                {(Object.keys(AI_PROVIDER_META) as AIProviderId[]).map((id) => (
+                  <option key={id} value={id}>{AI_PROVIDER_META[id].label}</option>
+                ))}
+              </select>
+              {app.aiConfig.provider !== "local" && (
+                <>
+                  <input
+                    value={app.aiConfig.model}
+                    onChange={(e) => app.setAiConfig({ ...app.aiConfig, model: e.target.value })}
+                    placeholder="Model ID"
+                    className="input-dark font-mono text-[11.5px]"
+                  />
+                  {(app.aiConfig.provider === "ollama" || app.aiConfig.provider === "openai") && (
+                    <input
+                      value={app.aiConfig.endpoint}
+                      onChange={(e) => app.setAiConfig({ ...app.aiConfig, endpoint: e.target.value })}
+                      placeholder="Endpoint URL"
+                      className="input-dark font-mono text-[11px]"
+                    />
+                  )}
+                  <input
+                    type="password"
+                    value={app.aiConfig.apiKey}
+                    onChange={(e) => app.setAiConfig({ ...app.aiConfig, apiKey: e.target.value })}
+                    placeholder={AI_PROVIDER_META[app.aiConfig.provider].keyHint}
+                    className="input-dark font-mono text-[11.5px]"
+                  />
+                </>
+              )}
+              <p className="text-[10.5px] leading-relaxed text-mist-500">
+                Stored strictly in this browser. When set to On-Device, zero text leaves your machine. Switch to OpenAI, Gemini, Anthropic, or local Ollama to power live Assistant generation.
+              </p>
+            </div>
           </section>
 
           <section>

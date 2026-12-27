@@ -1,6 +1,6 @@
 import React from "react";
 import type { AppCtx } from "../state";
-import { Gauge, Meter, PanelHead, IcShield, IcAlert, IcInfo, IcCheck } from "./ui";
+import { Gauge, Meter, PanelHead, IcShield, IcAlert, IcInfo, IcCheck, IcShuffle } from "./ui";
 import type { RiskBand } from "../lib/analysis";
 
 const BAND_META: Record<RiskBand, { label: string; color: string }> = {
@@ -92,6 +92,12 @@ export default function RiskPanel({ app }: { app: AppCtx }) {
                   <span className="font-semibold text-mint-300">Quality ≠ probability.</span> This document's writing quality scores {app.analysis.scores.document}/100 on the dashboard. A human draft can score poorly; model text can score well. The two measurements stay separate.
                 </p>
               </div>
+              <button
+                onClick={() => app.nav("paraphrase")}
+                className="btn-primary mt-3 w-full justify-center"
+              >
+                <IcShuffle size={14} /> Humanize &amp; vary rhythm
+              </button>
             </div>
           </div>
         </div>

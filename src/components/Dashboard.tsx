@@ -3,7 +3,9 @@ import type { AppCtx } from "../state";
 import { ENGINE_NAMES, timeAgo } from "../state";
 import { toneColor, riskColor, severityRank } from "../lib/analysis";
 import { CATEGORY_META, type IssueCategory } from "../lib/linguistics";
-import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert, useCountUp } from "./ui";
+import { openPrintablePdfReport } from "../lib/exports";
+import { downloadBrowserExtensionZip } from "../lib/extensionKit";
+import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert, IcShuffle, IcDownload, IcGlobe, useCountUp } from "./ui";
 
 function Num({ value, className }: { value: number; className?: string }) {
   const v = useCountUp(value);
@@ -30,20 +32,36 @@ export default function Dashboard({ app }: { app: AppCtx }) {
     { label: "Sentences", value: scores.sentenceQuality, note: "rhythm + variety" },
   ];
 
+  const engineStats = [
+    a.issues.filter((i) => i.kind === "grammar" || i.kind === "spelling").length + " grammar/spell",
+    (app.language.counts["syntax"] ?? 0) + " syntax signals",
+    a.issues.filter((i) => i.kind === "clarity").length + " clarity notes",
+    "Flesch " + a.flesch.toFixed(0),
+    a.similarity.score + "% similarity",
+    a.risk.probability + "% · CI " + a.risk.lo + "–" + a.risk.hi,
+    a.risk.fingerprint,
+    r.inTextCitations.length + " in-text cites",
+    r.refs.length + " refs parsed",
+    "formality " + a.formality + "/100",
+    a.issues.filter((i) => i.kind === "repetition").length + " repeats",
+    app.online ? "metadata ready" : "offline cached",
+    r.identifiers.length + " identifiers",
+  ];
+
   const findings = [
     ...a.issues.filter((i) => i.replacement).slice(0, 3).map((i) => ({
       sev: i.severity, text: i.message, where: "Editor · Writing Intelligence", go: "editor" as const,
     })),
-    ...(r.missingEntries.map((m) => ({
+    ...r.missingEntries.map((m) => ({
       sev: "medium" as const, text: "“" + m.author + ", " + m.year + "” cited but absent from the reference list", where: "Research · citation integrity", go: "research" as const,
-    }))),
-    ...(r.refs.flatMap((ref) => ref.issues.filter((i) => i.kind === "predatory" || i.kind === "fabricated" || i.kind === "duplicate").slice(0, 1).map((i) => ({
+    })),
+    ...r.refs.flatMap((ref) => ref.issues.filter((i) => i.kind === "predatory" || i.kind === "fabricated" || i.kind === "duplicate").slice(0, 1).map((i) => ({
       sev: i.severity, text: (ref.surname || "Reference") + " (" + ref.year + "): " + i.label, where: "Research · reference forensics", go: "research" as const,
-    })))),
+    }))),
     ...(a.risk.band !== "low" ? [{
-      sev: "guarded" as unknown as "medium", text: "Risk estimate " + a.risk.probability + "% — " + a.risk.bandLabel.toLowerCase() + "; review uniform passages", where: "AI Risk · probabilistic", go: "risk" as const,
+      sev: "medium" as const, text: "Risk estimate " + a.risk.probability + "% — " + a.risk.bandLabel.toLowerCase() + "; review uniform passages", where: "AI Risk · probabilistic", go: "risk" as const,
     }] : []),
-  ].sort((x, y) => severityRank(y.sev as "high" | "medium" | "low") - severityRank(x.sev as "high" | "medium" | "low")).slice(0, 7);
+  ].sort((x, y) => severityRank(y.sev) - severityRank(x.sev)).slice(0, 7);
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
@@ -55,10 +73,10 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             Overall document health
           </h1>
           <p className="mt-0.5 text-[12.5px] text-mist-500">
-            {app.scan.lastRun ? "Last full scan " + timeAgo(app.scan.lastRun) : "No full scan yet"} · six engines · {a.words} words analysed
+            {app.scan.lastRun ? "Last full scan " + timeAgo(app.scan.lastRun) : "No full scan yet"} · {ENGINE_NAMES.length} passes · {a.words} words analysed
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className="btn-ghost" onClick={() => app.nav("editor")}><IcPen size={13} /> Open editor</button>
           <button className="btn-primary" onClick={app.runScan} disabled={running}>
             <IcZap size={14} /> {running ? "Scanning…" : "Re-run scan"}
@@ -66,17 +84,49 @@ export default function Dashboard({ app }: { app: AppCtx }) {
         </div>
       </div>
 
+      {/* crisp instrument quick-action rail */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <button onClick={() => app.nav("paraphrase")} className="panel group flex items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:border-mint-600/60">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-mint-900/70 text-mint-400"><IcShuffle size={15} /></span>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-semibold text-mist-100 group-hover:text-mint-300">Humanize &amp; rewrite</p>
+            <p className="truncate font-mono text-[9.5px] text-mist-500">20 modes · drift check</p>
+          </div>
+        </button>
+        <button onClick={() => app.nav("lexicon")} className="panel group flex items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:border-cyan-500/60">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-cyan-900/60 text-cyan-400"><IcBook size={15} /></span>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-semibold text-mist-100 group-hover:text-cyan-300">Dictionary &amp; spell</p>
+            <p className="truncate font-mono text-[9.5px] text-mist-500">WSD · thesaurus · live</p>
+          </div>
+        </button>
+        <button onClick={() => { const ok = openPrintablePdfReport(app.title, app.doc, app.settings.dialect, a, r); if (!ok) app.toast("Allow pop-ups to open the PDF report", "warn"); }} className="panel group flex items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:border-amber-500/60">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-amber-900/60 text-amber-400"><IcDownload size={15} /></span>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-semibold text-mist-100 group-hover:text-amber-300">PDF integrity report</p>
+            <p className="truncate font-mono text-[9.5px] text-mist-500">print-ready audit</p>
+          </div>
+        </button>
+        <button onClick={() => { downloadBrowserExtensionZip(window.location.origin); app.toast("Browser extension ZIP downloaded"); }} className="panel group flex items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:border-mint-600/60">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-ink-700 text-mist-200"><IcGlobe size={15} /></span>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-semibold text-mist-100 group-hover:text-mint-300">Browser extension</p>
+            <p className="truncate font-mono text-[9.5px] text-mist-500">Chrome / Edge MV3 .zip</p>
+          </div>
+        </button>
+      </div>
+
       <div className="grid grid-cols-12 gap-4">
         {/* ------------------------------ left: health ------------------------------ */}
         <div className="col-span-12 xl:col-span-8">
           <div className="panel">
             <PanelHead icon={<IcDashboard size={14} />} title="Document health — live composite" right={
-              <span className="chip">{running ? "engines running" : "all engines idle"}</span>
+              <span className="chip">{running ? "engines running" : "all 13 passes ready"}</span>
             } />
             <div className="flex flex-col gap-5 p-4 md:flex-row md:items-center">
               <div className="flex shrink-0 flex-col items-center gap-2">
                 <Gauge value={scores.document} size={148} stroke={11} color={toneColor(scores.document)} glow>
-                  <Num value={scores.document} className="font-display text-[38px] font-bold leading-none text-mist-100" />
+                  <Num value={scores.document} className="font-display text-[38px] font-bold leading-none tabular-nums text-mist-100" />
                   <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-mist-500">/ 100</span>
                 </Gauge>
                 <p className="font-display text-[13px] font-semibold text-mist-200">
@@ -89,7 +139,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                   return (
                     <div key={g.label} className="flex flex-col items-center gap-1 rounded-md py-2 transition-colors hover:bg-ink-800/60">
                       <Gauge value={g.value} size={62} stroke={5} color={col}>
-                        <Num value={g.value} className="font-display text-[14px] font-bold text-mist-100" />
+                        <Num value={g.value} className="font-display text-[14px] font-bold tabular-nums text-mist-100" />
                       </Gauge>
                       <p className="text-[10.5px] font-medium text-mist-300">{g.label}</p>
                       <p className="font-mono text-[8.5px] uppercase tracking-wider text-mist-500">{g.note}</p>
@@ -144,7 +194,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                 ].map(([k, v]) => (
                   <div key={k} className="rounded-md bg-ink-800/50 px-2.5 py-2">
                     <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-mist-500">{k}</dt>
-                    <dd className="mt-0.5 font-display text-[13.5px] font-semibold text-mist-100">{v}</dd>
+                    <dd className="mt-0.5 font-display text-[13.5px] font-semibold tabular-nums text-mist-100">{v}</dd>
                   </div>
                 ))}
               </dl>
@@ -155,25 +205,18 @@ export default function Dashboard({ app }: { app: AppCtx }) {
         {/* ------------------------------ right column ------------------------------ */}
         <div className="col-span-12 space-y-4 xl:col-span-4">
           <div className="panel">
-            <PanelHead icon={<IcShield size={14} />} title="Engine telemetry" />
-            <ul className="p-2">
+            <PanelHead icon={<IcShield size={14} />} title="Engine telemetry · 13 passes" />
+            <ul className="grid grid-cols-1 gap-0.5 p-2 sm:grid-cols-2 xl:grid-cols-1">
               {ENGINE_NAMES.map((e, i) => {
                 const active = running && app.scan.step === i;
                 const done = !running || app.scan.step > i;
-                const stat = [
-                  a.issues.length + " findings",
-                  a.risk.probability + "% · CI " + a.risk.lo + "–" + a.risk.hi,
-                  a.similarity.score + "% similarity",
-                  r.issueCount + " citation issues",
-                  "13 rewrite profiles",
-                  "20 actions indexed",
-                ][i];
+                const stat = engineStats[i] ?? "ready";
                 return (
-                  <li key={e} className={"flex items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors " + (active ? "bg-mint-900/60" : "hover:bg-ink-800/60")}>
+                  <li key={e} className={"flex items-center gap-2.5 rounded-md px-2.5 py-1.5 transition-colors " + (active ? "bg-mint-900/60" : "hover:bg-ink-800/60")}>
                     <span className={"led " + (active ? "text-mint-400" : done ? "text-mint-600" : "text-ink-500")} style={!active && !done ? { animation: "none", opacity: 0.3 } : undefined} />
                     <div className="min-w-0 flex-1">
-                      <p className={"text-[12.5px] " + (active ? "font-medium text-mint-300" : "text-mist-200")}>{e}</p>
-                      <p className="font-mono text-[9.5px] uppercase tracking-wider text-mist-500">{active ? "processing…" : stat}</p>
+                      <p className={"text-[12px] leading-tight " + (active ? "font-medium text-mint-300" : "text-mist-200")}>{e}</p>
+                      <p className="truncate font-mono text-[9px] uppercase tracking-wider text-mist-500">{active ? "processing…" : stat}</p>
                     </div>
                     <span className={"font-mono text-[9px] " + (active ? "text-mint-400" : "text-mist-600")}>{active ? "RUN" : done ? "OK" : "QUE"}</span>
                   </li>
@@ -209,7 +252,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                             <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink-700">
                               <span className="block h-full rounded-full transition-all duration-700" style={{ width: Math.max(8, (n / max) * 100) + "%", background: meta.tone }} />
                             </span>
-                            <span className="w-7 shrink-0 text-right font-display text-[13px] font-bold" style={{ color: meta.tone }}>{n}</span>
+                            <span className="w-7 shrink-0 text-right font-display text-[13px] font-bold tabular-nums" style={{ color: meta.tone }}>{n}</span>
                           </button>
                         </li>
                       );
@@ -247,13 +290,13 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             <PanelHead icon={<IcRadar size={14} />} title="Integrity posture" />
             <div className="space-y-3 p-4">
               <div>
-                <div className="mb-1 flex justify-between text-[11px]"><span className="text-mist-400">AI writing risk</span><span className="font-mono text-mist-200">{a.risk.probability}% ± {a.risk.hi - a.risk.probability}</span></div>
+                <div className="mb-1 flex justify-between text-[11px]"><span className="text-mist-400">AI writing risk</span><span className="font-mono tabular-nums text-mist-200">{a.risk.probability}% ± {a.risk.hi - a.risk.probability}</span></div>
                 <div className="h-2 overflow-hidden rounded-full bg-ink-700">
                   <div className="h-full rounded-full" style={{ width: a.risk.probability + "%", background: riskColor(a.risk.band), transition: "width .8s" }} />
                 </div>
               </div>
               <div>
-                <div className="mb-1 flex justify-between text-[11px]"><span className="text-mist-400">Similarity index</span><span className="font-mono text-mist-200">{a.similarity.score}%</span></div>
+                <div className="mb-1 flex justify-between text-[11px]"><span className="text-mist-400">Similarity index</span><span className="font-mono tabular-nums text-mist-200">{a.similarity.score}%</span></div>
                 <div className="h-2 overflow-hidden rounded-full bg-ink-700">
                   <div className="h-full rounded-full bg-cyan-500" style={{ width: Math.min(100, a.similarity.score * 3) + "%", transition: "width .8s" }} />
                 </div>

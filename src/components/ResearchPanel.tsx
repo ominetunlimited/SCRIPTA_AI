@@ -1,8 +1,11 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import type { AppCtx } from "../state";
 import { buildBibliography, formatRef, stubEntry, findSources, IDENTIFIER_META, type CitationStyle, type RefEntryIssue, type RefEntry } from "../lib/research";
-import { splitBodyReferences } from "../lib/data";
-import { PanelHead, IcBook, IcCheck, IcX, IcCopy, IcAlert, IcInfo } from "./ui";
+import { searchLivePapers, classifyCitationPosture, type LivePaper } from "../lib/liveResearch";
+import { buildBibtex, buildRis } from "../lib/exports";
+import { splitBodyReferences, downloadFile, slug } from "../lib/data";
+import { splitSentences } from "../lib/analysis";
+import { PanelHead, IcBook, IcCheck, IcX, IcCopy, IcAlert, IcInfo, IcDownload, IcZap } from "./ui";
 
 const STYLES: CitationStyle[] = ["APA", "MLA", "Chicago", "Harvard", "IEEE", "Vancouver", "OSCOLA"];
 
@@ -19,6 +22,21 @@ const ISSUE_TONE: Record<RefEntryIssue["kind"], string> = {
 export default function ResearchPanel({ app }: { app: AppCtx }) {
   const [style, setStyle] = useState<CitationStyle>("APA");
   const r = app.research;
+
+  // Live Scite-style claim posture scan over sentences containing citations
+  const claimPostures = useMemo(() => {
+    const { body } = splitBodyReferences(app.doc);
+    const sents = splitSentences(body);
+    return sents
+      .filter((s) => /\(\s*[A-Z][a-z]+.*?\d{4}\s*\)|doi:|arXiv:/i.test(s))
+      .map((s) => ({ sentence: s, posture: classifyCitationPosture(s) }));
+  }, [app.doc]);
+
+  const fabricatedCount = r.refs.reduce((n, ref) => n + ref.issues.filter((i) => i.kind === "fabricated").length, 0);
+  const predatoryCount = r.refs.reduce((n, ref) => n + ref.issues.filter((i) => i.kind === "predatory").length, 0);
+  const duplicateCount = r.refs.reduce((n, ref) => n + ref.issues.filter((i) => i.kind === "duplicate").length, 0);
+  const badDoiCount = r.identifiers.filter((i) => i.status === "unresolvable").length;
+  const hasFunderNote = /\b(fund(ed|ing)|grant|supported by|acknowledged|acknowledgment|acknowledgement)\b/i.test(app.doc);
 
   const insertStub = (author: string, year: string) => {
     const { body, references } = splitBodyReferences(app.doc);
@@ -38,23 +56,34 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
     app.toast("Bibliography copied as " + style);
   };
 
+  const exportBib = (fmt: "bib" | "ris") => {
+    const name = slug(app.title);
+    if (fmt === "bib") downloadFile(name + ".bib", buildBibtex(r.refs), "application/x-bibtex");
+    else downloadFile(name + ".ris", buildRis(r.refs), "application/x-research-info-systems");
+    app.toast("Exported " + name + "." + fmt);
+  };
+
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="overline-label">Research intelligence</p>
-          <h1 className="font-display text-[24px] font-bold tracking-tight text-mist-100">Citations & reference forensics</h1>
+          <p className="overline-label">Research intelligence · Scispace / Scite / Jenni-grade</p>
+          <h1 className="font-display text-[24px] font-bold tracking-tight text-mist-100">Citations &amp; reference forensics</h1>
           <p className="mt-0.5 text-[12.5px] text-mist-500">
-            {r.refs.length} references parsed · {r.identifiers.length} identifiers · {r.issueCount} integrity issues
+            {r.refs.length} references parsed · {r.identifiers.length} identifiers · {r.issueCount} integrity issues · {claimPostures.length} cited claims
           </p>
         </div>
-        <div className="flex items-center gap-1 rounded-md border border-ink-600 bg-ink-800 p-0.5">
-          {STYLES.map((s) => (
-            <button key={s} onClick={() => { setStyle(s); app.log("user", "Citation style set to " + s); }}
-              className={"rounded px-2.5 py-1 font-mono text-[10.5px] uppercase tracking-wider transition-all " + (style === s ? "bg-mint-900 text-mint-300 shadow-[inset_0_0_0_1px_rgba(52,201,134,0.4)]" : "text-mist-500 hover:text-mist-200")}>
-              {s}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-md border border-ink-600 bg-ink-800 p-0.5">
+            {STYLES.map((s) => (
+              <button key={s} onClick={() => { setStyle(s); app.log("user", "Citation style set to " + s); }}
+                className={"rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all " + (style === s ? "bg-mint-900 text-mint-300 shadow-[inset_0_0_0_1px_rgba(52,201,134,0.4)]" : "text-mist-500 hover:text-mist-200")}>
+                {s}
+              </button>
+            ))}
+          </div>
+          <button onClick={() => exportBib("bib")} className="btn-ghost px-2.5 py-1.5 text-[11px]"><IcDownload size={12} /> .bib</button>
+          <button onClick={() => exportBib("ris")} className="btn-ghost px-2.5 py-1.5 text-[11px]"><IcDownload size={12} /> .ris</button>
         </div>
       </div>
 
@@ -86,15 +115,19 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
         </div>
       </div>
 
+      {/* Live Citation Finder (OpenAlex + CrossRef + Local fallback) */}
+      <CitationFinder app={app} style={style} />
+
       <div className="grid grid-cols-12 gap-4">
         {/* citation integrity */}
-        <div className="col-span-12 lg:col-span-5">
-          <div className="panel h-full">
+        <div className="col-span-12 lg:col-span-5 space-y-4">
+          <div className="panel">
             <PanelHead title="Citation integrity cross-check" right={<span className="chip">{r.inTextCitations.length} in-text</span>} />
             <div className="space-y-4 p-4">
               <div>
                 <p className="overline-label mb-2">In-text citations</p>
                 <ul className="space-y-1">
+                  {r.inTextCitations.length === 0 && <li className="text-[12px] text-mist-500">No parenthetical or narrative citations detected yet.</li>}
                   {r.inTextCitations.map((c) => (
                     <li key={c.author + c.year} className="flex items-center gap-2 rounded-md bg-ink-800/50 px-2.5 py-1.5 text-[12px]">
                       {c.matched ? <IcCheck size={12} className="text-mint-500" /> : <IcX size={12} className="text-coral-400" />}
@@ -130,12 +163,25 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
                   ))}
                 </div>
               )}
-
-              <p className="rounded-md border border-ink-700 bg-ink-800/60 px-3 py-2.5 text-[10.5px] leading-relaxed text-mist-500">
-                Cross-check runs both directions: every narrative and parenthetical citation is matched against the parsed list, and every list entry is searched for in the body.
-              </p>
             </div>
           </div>
+
+          {/* Scite-style claim posture */}
+          {claimPostures.length > 0 && (
+            <div className="panel">
+              <PanelHead title="Smart citation posture (Scite-style)" right={<span className="chip">{claimPostures.length} claims</span>} />
+              <ul className="space-y-2 p-3.5">
+                {claimPostures.map((cp, idx) => (
+                  <li key={idx} className="rounded-md border border-ink-700 bg-ink-850 p-2.5">
+                    <span className={"rounded-full px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-wider " + (cp.posture === "supporting" ? "bg-mint-900 text-mint-300" : cp.posture === "contrasting" ? "bg-coral-900 text-coral-300" : "bg-cyan-900 text-cyan-300")}>
+                      {cp.posture}
+                    </span>
+                    <p className="mt-1.5 text-[11.5px] leading-relaxed text-mist-300">{cp.sentence}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         {/* reference table */}
@@ -145,6 +191,7 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
               <button onClick={copyBib} className="btn-ghost px-2.5 py-1.5 text-[11px]"><IcCopy size={12} /> Copy bibliography ({style})</button>
             } />
             <ul className="space-y-2 p-3.5">
+              {r.refs.length === 0 && <li className="py-8 text-center text-[12px] text-mist-500">Add a “References” heading in your document to audit citations automatically.</li>}
               {r.refs.map((ref, i) => {
                 const bad = ref.issues.some((x) => x.severity === "high");
                 return (
@@ -170,31 +217,29 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
         </div>
       </div>
 
-      {/* live research feed */}
+      {/* Live computed research forensics feed */}
       <div className="panel">
-        <PanelHead title="Research assistant feed" right={
-          <span className={"chip " + (app.online ? "text-mint-300 border-mint-600/40" : "text-amber-300 border-amber-500/40")}>{app.online ? "CrossRef · OpenAlex live" : "offline — cached metadata"}</span>
+        <PanelHead title="Live forensics feed" right={
+          <span className={"chip " + (app.online ? "text-mint-300 border-mint-600/40" : "text-amber-300 border-amber-500/40")}>{app.online ? "OpenAlex · CrossRef ready" : "offline — cached checks"}</span>
         } />
         <ul className="grid gap-2 p-3.5 md:grid-cols-3">
           {[
-            { t: "Fabrication guard", d: "One pairing (Turing & Searle, 2022) has no publication record and an impossible authorship timeline — flagged high.", on: true },
-            { t: "Predatory venue watch", d: "“Global Journal of Advanced Research Reviews” appears on two independent watchlists (2019, 2023).", on: true },
-            { t: "Duplicate detection", d: "Okafor (2024) appears twice with identical titles — normalised-title comparison, not string match.", on: true },
-            { t: "Retraction watch", d: app.online ? "No cited works appear in retraction databases." : "Retraction database unreachable offline — rerun when connected.", on: app.online },
-            { t: "Funder compliance", d: "No funder acknowledgements detected. If this work is funded, most funders require a statement.", on: true },
-            { t: "Open-access routes", d: app.online ? "3 of 5 cited venues offer green OA routes (SHERPA/RoMEO live lookup)." : "SHERPA/RoMEO lookup requires connection.", on: app.online },
+            { t: "Fabrication guard", d: fabricatedCount ? `${fabricatedCount} reference${fabricatedCount === 1 ? "" : "s"} flagged for implausible authorship or hallucinated pairing.` : "No implausible authorship timelines detected in the current list.", ok: fabricatedCount === 0 },
+            { t: "Predatory venue watch", d: predatoryCount ? `${predatoryCount} venue${predatoryCount === 1 ? "" : "s"} matched watchlist patterns — inspect before submitting.` : "No cited venues matched predatory-watch patterns.", ok: predatoryCount === 0 },
+            { t: "Duplicate detection", d: duplicateCount ? `${duplicateCount} duplicate reference${duplicateCount === 1 ? "" : "s"} detected via normalised title comparison.` : "No duplicate references detected in the bibliography.", ok: duplicateCount === 0 },
+            { t: "DOI resolution guard", d: badDoiCount ? `${badDoiCount} unassigned/unresolvable DOI prefix detected (e.g. 10.9999).` : "All detected DOI prefixes are syntactically valid.", ok: badDoiCount === 0 },
+            { t: "Funder compliance", d: hasFunderNote ? "Funding / acknowledgement language found in manuscript." : "No funder acknowledgements detected — add one if this work is grant-funded.", ok: hasFunderNote },
+            { t: "Open-access lookup", d: app.online ? "Use Citation Finder above to pull live OpenAlex OA badges & citation counts." : "OpenAlex OA lookup paused while offline.", ok: app.online },
           ].map((f) => (
-            <li key={f.t} className={"rounded-md border p-3 " + (f.on ? "border-ink-700 bg-ink-800/60" : "border-dashed border-ink-600 opacity-70")}>
+            <li key={f.t} className="rounded-md border border-ink-700 bg-ink-800/60 p-3">
               <p className="flex items-center gap-1.5 text-[12px] font-medium text-mist-200">
-                <span className={"h-1.5 w-1.5 rounded-full " + (f.on ? "bg-mint-500" : "bg-amber-400")} /> {f.t}
+                <span className={"h-1.5 w-1.5 rounded-full " + (f.ok ? "bg-mint-500" : "bg-amber-400")} /> {f.t}
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-mist-400">{f.d}</p>
             </li>
           ))}
         </ul>
       </div>
-
-      <CitationFinder app={app} style={style} />
     </div>
   );
 }
@@ -202,73 +247,117 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
 function CitationFinder({ app, style }: { app: AppCtx; style: CitationStyle }) {
   const [claim, setClaim] = useState("Statistical detection of machine-written text produces false positives and false negatives.");
   const [busy, setBusy] = useState(false);
-  const [out, setOut] = useState<{ results: ReturnType<typeof findSources>["results"]; note: string } | null>(null);
+  const [liveResults, setLiveResults] = useState<LivePaper[] | null>(null);
+  const [fallbackOut, setFallbackOut] = useState<{ results: ReturnType<typeof findSources>["results"]; note: string } | null>(null);
+  const [note, setNote] = useState<string>("");
 
-  const find = () => {
+  const find = async (useLive: boolean) => {
     if (!claim.trim() || busy) return;
     setBusy(true);
-    setOut(null);
-    app.log("engine", "Citation search for: " + claim.slice(0, 60));
-    setTimeout(() => {
-      setOut(findSources(claim, app.online));
+    setLiveResults(null);
+    setFallbackOut(null);
+    setNote("");
+    app.log("engine", `Citation search (${useLive ? "OpenAlex/CrossRef live" : "local index"}): ` + claim.slice(0, 60));
+
+    if (useLive && app.online) {
+      const { papers, error } = await searchLivePapers(claim, 6);
+      if (papers.length) {
+        setLiveResults(papers);
+        setNote(`Showing ${papers.length} live scholarly works from ${papers[0].source === "openalex" ? "OpenAlex" : "CrossRef"}. Verify before submission.`);
+        setBusy(false);
+        return;
+      }
+      const local = findSources(claim, app.online);
+      setFallbackOut(local);
+      setNote((error ? `Live lookup unavailable (${error}). ` : "No live matches. ") + local.note);
       setBusy(false);
-    }, 620);
+      return;
+    }
+
+    setTimeout(() => {
+      setFallbackOut(findSources(claim, app.online));
+      setBusy(false);
+    }, 320);
   };
 
-  const toEntry = (s: (typeof out extends null ? never : NonNullable<typeof out>)["results"][number]): RefEntry => ({
+  const toEntry = (s: { id: string; authors: string; year: string; title: string; venue: string; doi?: string; arxiv?: string }): RefEntry => ({
     id: s.id, raw: "", authors: s.authors, surname: s.authors.split(",")[0], year: s.year,
     title: s.title, venue: s.venue, doi: s.doi, arxiv: s.arxiv, orcid: undefined, issues: [], citedInText: false,
   });
 
+  const renderCard = (s: { id: string; authors: string; year: string; title: string; venue: string; doi?: string; arxiv?: string; kind: string; citedBy?: number; openAccess?: boolean; url?: string }) => (
+    <div key={s.id} className="anim-rise rounded-md border border-ink-700 bg-ink-800/60 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <p className="text-[12.5px] font-medium text-mist-100 flex-1">{s.title}</p>
+        <div className="flex gap-1">
+          {typeof s.citedBy === "number" && <span className="chip text-[9px] tabular-nums">{s.citedBy.toLocaleString()} cites</span>}
+          {s.openAccess && <span className="chip border-mint-600/40 text-mint-300 text-[9px]">OA</span>}
+        </div>
+      </div>
+      <p className="mt-0.5 text-[11px] text-mist-500">
+        {s.authors} · {s.venue} · {s.year} · <span className="font-mono text-[10px]">{s.doi ? "doi:" + s.doi : s.arxiv || s.kind}</span>
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className="btn-ghost px-2 py-1 text-[10.5px]" onClick={() => { navigator.clipboard?.writeText(formatRef(toEntry(s), style)).catch(() => {}); app.toast("Citation copied as " + style); }}>Copy as {style}</button>
+        <button className="btn-ghost px-2 py-1 text-[10.5px]" onClick={() => {
+          const { body, references } = splitBodyReferences(app.doc);
+          const next = references ? body + "\n\n" + references + "\n\n" + formatRef(toEntry(s), style) : body + "\n\nReferences\n\n" + formatRef(toEntry(s), style);
+          app.setDoc(next, "Inserted citation: " + s.title.slice(0, 40));
+          app.toast("Reference appended in " + style);
+        }}>Insert into document</button>
+        {s.url && (
+          <a href={s.url} target="_blank" rel="noreferrer" className="btn-ghost px-2 py-1 text-[10.5px] text-cyan-300">Open paper ↗</a>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="panel border-cyan-500/25">
-      <PanelHead title="Citation finder" right={
+      <PanelHead title="Live paper &amp; citation finder" right={
         <span className={"chip " + (app.online ? "text-mint-300 border-mint-600/40" : "text-amber-300 border-amber-500/40")}>
-          {app.online ? "verified index · online" : "cached index · offline"}
+          {app.online ? "OpenAlex · CrossRef live" : "cached index · offline"}
         </span>
       } />
       <div className="grid gap-4 p-4 lg:grid-cols-5">
         <div className="lg:col-span-2">
-          <p className="overline-label mb-1.5">Claim to support</p>
+          <p className="overline-label mb-1.5">Claim or topic to research</p>
           <textarea value={claim} onChange={(e) => setClaim(e.target.value)} rows={3}
-            className="input-dark resize-none" placeholder="Paste or type the claim you need a source for…" />
-          <button onClick={find} disabled={busy} className="btn-primary mt-2.5 w-full justify-center disabled:opacity-50">
-            <IcBook size={13} /> {busy ? "Searching the index…" : "Find supporting sources"}
-          </button>
+            className="input-dark resize-none" placeholder="Paste a claim, topic, or author name…" />
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <button onClick={() => find(true)} disabled={busy || !app.online} className="btn-primary justify-center disabled:opacity-50">
+              <IcZap size={13} /> {busy ? "Searching…" : "Search live"}
+            </button>
+            <button onClick={() => find(false)} disabled={busy} className="btn-ghost justify-center disabled:opacity-50">
+              <IcBook size={13} /> Local index
+            </button>
+          </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-mist-600">
-            Results come from a curated snapshot of the verified index with live Crossref and OpenAlex lookups when online. If nothing matches, nothing is returned: SCRIPTA never invents a citation.
+            Live search queries OpenAlex (254M+ works) with CrossRef fallback directly from your browser. SCRIPTA never invents citations.
           </p>
         </div>
         <div className="lg:col-span-3">
-          {!out && !busy && (
+          {!liveResults && !fallbackOut && !busy && (
             <p className="rounded-md border border-dashed border-ink-600 px-4 py-8 text-center text-[12px] text-mist-500">
-              Highlight a claim, run the search, and insert the reference in {style}.
+              Search a claim to retrieve real scholarly papers with DOIs, citation counts, and open-access status, formatted in {style}.
             </p>
           )}
           {busy && (
             <div className="flex h-36 flex-col items-center justify-center gap-3">
               <div className="h-1 w-40 overflow-hidden rounded-full bg-ink-700"><div className="progress-stripes h-full w-2/3" /></div>
-              <p className="font-mono text-[10px] uppercase tracking-widest text-cyan-300">querying Crossref · OpenAlex…</p>
+              <p className="font-mono text-[10px] uppercase tracking-widest text-cyan-300">querying OpenAlex · CrossRef…</p>
             </div>
           )}
-          {out && !busy && (
+          {!busy && liveResults && (
+            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
+              {liveResults.map(renderCard)}
+              <p className="rounded-md border border-ink-700 bg-ink-850 px-3 py-2 text-[10.5px] text-mist-500">{note}</p>
+            </div>
+          )}
+          {!busy && fallbackOut && (
             <div className="space-y-2">
-              {out.results.map((s) => (
-                <div key={s.id} className="anim-rise rounded-md border border-ink-700 bg-ink-800/60 p-3">
-                  <p className="text-[12.5px] font-medium text-mist-100">{s.title}</p>
-                  <p className="mt-0.5 text-[11px] text-mist-500">{s.authors} · {s.venue} · {s.year} · <span className="font-mono text-[10px]">{s.doi ? "doi:" + s.doi : s.arxiv} · {s.kind}</span></p>
-                  <div className="mt-2 flex gap-2">
-                    <button className="btn-ghost px-2 py-1 text-[10.5px]" onClick={() => { navigator.clipboard?.writeText(formatRef(toEntry(s), style)).catch(() => {}); app.toast("Citation copied as " + style); }}>Copy as {style}</button>
-                    <button className="btn-ghost px-2 py-1 text-[10.5px]" onClick={() => {
-                      const { body, references } = splitBodyReferences(app.doc);
-                      const next = references ? body + "\n\n" + references + "\n\n" + formatRef(toEntry(s), style) : body + "\n\nReferences\n\n" + formatRef(toEntry(s), style);
-                      app.setDoc(next, "Inserted citation: " + s.title.slice(0, 40));
-                      app.toast("Reference appended in " + style);
-                    }}>Insert into document</button>
-                  </div>
-                </div>
-              ))}
-              <p className="rounded-md border border-ink-700 bg-ink-850 px-3 py-2.5 text-[10.5px] leading-relaxed text-mist-500">{out.note}</p>
+              {fallbackOut.results.map(renderCard)}
+              <p className="rounded-md border border-ink-700 bg-ink-850 px-3 py-2 text-[10.5px] text-mist-500">{note || fallbackOut.note}</p>
             </div>
           )}
         </div>

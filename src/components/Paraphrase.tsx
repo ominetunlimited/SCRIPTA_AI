@@ -253,7 +253,26 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
             Paragraph-aligned rewriting. Every sentence change is typed and reviewable before it touches your document.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="btn-amber"
+            onClick={() => {
+              const risks = app.analysis.paragraphRisks;
+              const highest = risks.length
+                ? risks.reduce((best, p, i) => (p.risk > best.prob ? { i, prob: p.risk } : best), { i: 0, prob: -1 })
+                : null;
+              const targetScope: Scope = highest && highest.i < sourceParas.length ? { kind: "para", index: highest.i } : { kind: "full" };
+              const nextSeed = seed + 1;
+              setMode("natural");
+              setScope(targetScope);
+              setPreserve({ citations: true, terminology: true, quotations: true });
+              setSeed(nextSeed);
+              setTimeout(() => run(nextSeed, targetScope), 40);
+            }}
+            disabled={running}
+          >
+            <IcZap size={13} /> Humanize highest-risk ¶
+          </button>
           <button className="btn-ghost" onClick={() => { const n = seed + 1; setSeed(n); if (pairs) run(n); }} disabled={running}>
             <IcZap size={13} /> Regenerate
           </button>

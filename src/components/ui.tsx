@@ -60,6 +60,8 @@ export const IcSearch = (p: IconProps) => (<svg {...base(p)}><circle cx="11" cy=
 export const IcAlign = (p: IconProps) => (<svg {...base(p)}><path d="M4 6h16M4 12h10M4 18h13" /></svg>);
 export const IcGlobe = (p: IconProps) => (<svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.8 2.6 4 5.7 4 9s-1.2 6.4-4 9c-2.8-2.6-4-5.7-4-9s1.2-6.4 4-9z" /></svg>);
 export const IcLayers = (p: IconProps) => (<svg {...base(p)}><path d="M12 3l9 5-9 5-9-5 9-5z" /><path d="M3 13l9 5 9-5" /><path d="M3 17.5l9 5 9-5" strokeOpacity="0.45" /></svg>);
+export const IcPlus = (p: IconProps) => (<svg {...base(p)}><path d="M12 5v14M5 12h14" /></svg>);
+export const IcFolder = (p: IconProps) => (<svg {...base(p)}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /></svg>);
 export const IcLogo = (p: IconProps) => (
   <svg width={p.size ?? 26} height={p.size ?? 26} viewBox="0 0 32 32" className={p.className}>
     <rect width="32" height="32" rx="7" fill="#10201A" />
