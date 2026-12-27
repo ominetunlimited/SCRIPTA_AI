@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import type { AppCtx } from "../state";
 import { buildBibliography, formatRef, stubEntry, findSources, IDENTIFIER_META, type CitationStyle, type RefEntryIssue, type RefEntry } from "../lib/research";
 import { searchLivePapers, classifyCitationPosture, type LivePaper } from "../lib/liveResearch";
+import { auditHallucinationsLocal, runLiveAntiHallucinationCheck, type HallucinationReport } from "../lib/antiHallucination";
 import { buildBibtex, buildRis } from "../lib/exports";
 import { splitBodyReferences, downloadFile, slug } from "../lib/data";
 import { splitSentences } from "../lib/analysis";
@@ -21,7 +22,20 @@ const ISSUE_TONE: Record<RefEntryIssue["kind"], string> = {
 
 export default function ResearchPanel({ app }: { app: AppCtx }) {
   const [style, setStyle] = useState<CitationStyle>("APA");
+  const [liveTruth, setLiveTruth] = useState<HallucinationReport | null>(null);
+  const [checkingTruth, setCheckingTruth] = useState(false);
   const r = app.research;
+  const truth = liveTruth ?? auditHallucinationsLocal(app.doc);
+
+  const runDoiAudit = async () => {
+    if (checkingTruth) return;
+    setCheckingTruth(true);
+    const res = await runLiveAntiHallucinationCheck(app.doc);
+    setLiveTruth(res);
+    setCheckingTruth(false);
+    app.log("engine", `Anti-hallucination DOI check: ${res.doisVerified} verified, ${res.doisFailed} failed`);
+    app.toast(`Audited ${res.audits.length} claim(s) · ${res.doisVerified} DOI(s) confirmed in CrossRef`);
+  };
 
   // Live Scite-style claim posture scan over sentences containing citations
   const claimPostures = useMemo(() => {
@@ -117,6 +131,49 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
 
       {/* Live Citation Finder (OpenAlex + CrossRef + Local fallback) */}
       <CitationFinder app={app} style={style} />
+
+      {/* Anti-Hallucination & Live DOI Verification Engine */}
+      <div className="panel border-amber-500/30">
+        <PanelHead
+          icon={<IcAlert size={14} />}
+          title="Anti-hallucination &amp; fact-integrity audit"
+          right={
+            <div className="flex items-center gap-2">
+              <span className={"chip " + (truth.band === "high" ? "border-coral-500/40 text-coral-300" : truth.band === "moderate" ? "border-amber-500/40 text-amber-300" : "border-mint-600/40 text-mint-300")}>
+                risk {truth.riskScore}/100 ({truth.band})
+              </span>
+              <button onClick={runDoiAudit} disabled={checkingTruth || !app.online} className="btn-primary px-3 py-1.5 text-[11px] disabled:opacity-50">
+                <IcZap size={12} /> {checkingTruth ? "Verifying DOIs…" : "Verify DOIs live"}
+              </button>
+            </div>
+          }
+        />
+        <div className="p-3.5">
+          {liveTruth && (
+            <p className="mb-3 rounded border border-mint-600/30 bg-mint-900/20 px-3 py-2 font-mono text-[10.5px] text-mint-300">
+              CrossRef live check: {liveTruth.doisChecked} DOI(s) inspected · {liveTruth.doisVerified} confirmed · {liveTruth.doisFailed} flagged
+            </p>
+          )}
+          {truth.audits.length === 0 ? (
+            <p className="py-5 text-center text-[12px] text-mint-300">No suspicious dates, unresolvable DOIs, or uncited statistics detected.</p>
+          ) : (
+            <ul className="grid gap-2 md:grid-cols-2">
+              {truth.audits.map((a) => (
+                <li key={a.id} className={"rounded-md border p-3 " + (a.status === "verified" ? "border-mint-600/35 bg-mint-900/15" : a.status === "suspect" ? "border-coral-500/35 bg-coral-900/15" : "border-amber-500/30 bg-amber-900/15")}>
+                  <div className="flex items-center gap-2">
+                    <span className={"rounded-full px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-wider " + (a.status === "verified" ? "bg-mint-900 text-mint-300" : a.status === "suspect" ? "bg-coral-900 text-coral-300" : "bg-amber-900 text-amber-300")}>
+                      {a.kind} · {a.status}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 font-mono text-[10.5px] text-mist-200 truncate">{a.excerpt}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-mist-300">{a.reason}</p>
+                  <p className="mt-1 text-[10px] text-mist-500">Fix: {a.fixHint}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
 
       <div className="grid grid-cols-12 gap-4">
         {/* citation integrity */}

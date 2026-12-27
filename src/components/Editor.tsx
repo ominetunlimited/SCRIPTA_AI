@@ -3,6 +3,8 @@ import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
 import type { Issue } from "../lib/analysis";
 import { rewriteSentences, type RewriteMode } from "../lib/paraphrase";
+import { EDITOR_VOICE_PRESETS } from "../lib/voiceEngine";
+import LinguisticRail from "./LinguisticRail";
 import { lookupLocal, rankSenses, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
 import { suggestFor, slotAt, rankForSlot, type SlotCtx } from "../lib/spell";
 import { SYN_FORMAL, SYN_PLAIN } from "../lib/data";
@@ -37,8 +39,10 @@ interface Popover { word: string; sentence?: string; offset?: number }
 interface CtxMenu { x: number; y: number; word: string; issue: Issue | null }
 
 export default function Editor({ app }: { app: AppCtx }) {
-  const [tab, setTab] = useState<"issues" | "patterns" | "changes" | "versions">("issues");
+  const [tab, setTab] = useState<"issues" | "linguistics" | "patterns" | "changes" | "versions">("issues");
   const [view, setView] = useState<"write" | "read">("write");
+  const [voiceScope, setVoiceScope] = useState<"sentence" | "paragraph" | "doc">("paragraph");
+  const [activeParaIdx, setActiveParaIdx] = useState(0);
   const [find, setFind] = useState("");
   const [replaceWith, setReplaceWith] = useState("");
   const [findOpen, setFindOpen] = useState(false);
@@ -48,7 +52,14 @@ export default function Editor({ app }: { app: AppCtx }) {
   const [ignored, setIgnored] = useState<Set<string>>(new Set());
   const [activeIssue, setActiveIssue] = useState<string | null>(null);
   const [allNext, setAllNext] = useState(false);
-  const [patternModal, setPatternModal] = useState<{ index: number; before: string; after: string } | null>(null);
+  const [patternModal, setPatternModal] = useState<{
+    index: number;
+    before: string;
+    after: string;
+    fullBefore?: string;
+    fullAfter?: string;
+    title?: string;
+  } | null>(null);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -258,23 +269,83 @@ export default function Editor({ app }: { app: AppCtx }) {
     setCtx(null);
   };
 
-  // ---- AI pattern implement --------------------------------------------------
+  // ---- AI pattern & inline voice engine -------------------------------------
   const paragraphs = useMemo(() => app.doc.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean), [app.doc]);
+  const safeParaIdx = Math.min(activeParaIdx, Math.max(0, paragraphs.length - 1));
+  const activeParagraph = paragraphs[safeParaIdx] ?? app.doc;
+
+  const trackCaretParagraph = (pos: number) => {
+    const beforeCaret = app.doc.slice(0, pos);
+    const idx = beforeCaret.split(/\n{2,}/).filter((x) => x.trim().length > 0).length - 1;
+    if (idx >= 0) setActiveParaIdx(Math.min(idx, Math.max(0, paragraphs.length - 1)));
+  };
+
+  const applyVoicePreset = (mode: RewriteMode, label: string) => {
+    if (voiceScope === "sentence") {
+      const ta = taRef.current;
+      const pos = ta ? ta.selectionStart : 0;
+      rewriteRange(pos, mode, label + " voice");
+      return;
+    }
+    if (voiceScope === "doc") {
+      const chunks = paragraphs.map((p) => {
+        if (/^References\s*$/i.test(p)) return p;
+        const rw = rewriteSentences(p, mode, 4, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
+        return rw.map((c) => c.rewritten || c.original).join(" ");
+      });
+      const after = chunks.join("\n\n");
+      if (after === app.doc) {
+        app.toast("Document already matches “" + label + "” voice closely.", "warn");
+        return;
+      }
+      setPatternModal({ index: -1, before: app.doc.slice(0, 600) + (app.doc.length > 600 ? "…" : ""), after: after.slice(0, 600) + (after.length > 600 ? "…" : ""), fullBefore: app.doc, fullAfter: after, title: `Apply “${label}” voice to entire document` });
+      return;
+    }
+    const p = paragraphs[safeParaIdx];
+    if (!p) return;
+    const rw = rewriteSentences(p, mode, 4, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
+    const after = rw.map((c) => c.rewritten || c.original).join(" ");
+    setPatternModal({ index: safeParaIdx, before: p, after, title: `Apply “${label}” voice to ¶${safeParaIdx + 1}` });
+  };
+
+  const splitActiveParagraph = () => {
+    const p = paragraphs[safeParaIdx];
+    if (!p) return;
+    const sents = p.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+    if (sents.length < 3) {
+      app.toast("Paragraph is already compact (fewer than 3 sentences).", "warn");
+      return;
+    }
+    const mid = Math.ceil(sents.length / 2);
+    const nextParas = [...paragraphs];
+    nextParas.splice(safeParaIdx, 1, sents.slice(0, mid).join(" "), sents.slice(mid).join(" "));
+    const after = nextParas.join("\n\n");
+    app.recordChange({ engine: "writing", operation: `Split long ¶${safeParaIdx + 1}`, reason: "Long-paragraph readability", before: app.doc, after });
+    commit(after, `Split ¶${safeParaIdx + 1} into two paragraphs`);
+    app.toast(`Split ¶${safeParaIdx + 1} into two balanced paragraphs.`);
+  };
+
   const implementPattern = (index: number) => {
     const p = paragraphs[index];
     const rw = rewriteSentences(p, "natural", 3, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
     const after = rw.map((c) => c.rewritten || c.original).join(" ");
-    setPatternModal({ index, before: p, after });
+    setPatternModal({ index, before: p, after, title: `Rewrite ¶${index + 1} for variation` });
   };
   const acceptPattern = () => {
     if (!patternModal) return;
-    const paras = [...paragraphs];
-    paras[patternModal.index] = patternModal.after;
-    const before = app.doc;
-    const after = paras.join("\n\n");
-    app.recordChange({ engine: "risk", operation: "Rewrote ¶" + (patternModal.index + 1) + " for variation", reason: "Reduce formulaic pattern", before, after });
-    commit(after, "Rewrote paragraph " + (patternModal.index + 1));
-    app.toast("Paragraph rewritten.");
+    const before = patternModal.fullBefore ?? app.doc;
+    let after: string;
+    if (patternModal.fullAfter) {
+      after = patternModal.fullAfter;
+    } else {
+      const paras = [...paragraphs];
+      paras[patternModal.index] = patternModal.after;
+      after = paras.join("\n\n");
+    }
+    const label = patternModal.title ?? ("Rewrote ¶" + (patternModal.index + 1));
+    app.recordChange({ engine: "voice", operation: label, reason: "Inline voice / variation transform", before, after });
+    commit(after, label);
+    app.toast("Applied: " + label);
     setPatternModal(null);
   };
 
@@ -425,6 +496,38 @@ export default function Editor({ app }: { app: AppCtx }) {
           </div>
         )}
 
+        {/* inline voice & long-paragraph bar */}
+        <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-md border border-ink-700 bg-ink-850/90 px-3 py-2">
+          <div className="flex rounded border border-ink-600 bg-ink-900 p-0.5 mr-1">
+            {([["sentence", "Sent"], ["paragraph", `¶${safeParaIdx + 1}`], ["doc", "Doc"]] as const).map(([id, lbl]) => (
+              <button
+                key={id}
+                onClick={() => setVoiceScope(id)}
+                className={"rounded px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider " + (voiceScope === id ? "bg-mint-900 text-mint-300" : "text-mist-500 hover:text-mist-200")}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          {EDITOR_VOICE_PRESETS.map((v) => (
+            <button
+              key={v.id}
+              onClick={() => applyVoicePreset(v.mode, v.label)}
+              title={`${v.hint} — applies to ${voiceScope === "paragraph" ? "¶" + (safeParaIdx + 1) : voiceScope}`}
+              className="rounded-full border border-ink-600 bg-ink-800/70 px-2.5 py-0.5 text-[11px] font-medium text-mist-200 transition-colors hover:border-mint-600/60 hover:text-mint-300"
+            >
+              {v.label}
+            </button>
+          ))}
+          <button
+            onClick={splitActiveParagraph}
+            className="ml-auto rounded border border-ink-600 bg-ink-800 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-cyan-300 hover:border-cyan-500/60"
+            title="Split active long paragraph into two balanced paragraphs"
+          >
+            Split ¶{safeParaIdx + 1}
+          </button>
+        </div>
+
         {/* tiered fix bar */}
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-ink-700 bg-ink-850 px-3 py-2">
           <span className="font-mono text-[10px] uppercase tracking-wider text-mist-500">{autoFixable.length} fixable · {safeFixable.length} safe</span>
@@ -480,7 +583,8 @@ export default function Editor({ app }: { app: AppCtx }) {
               }}
               onDoubleClick={onDoubleClick}
               onContextMenu={onContextMenu}
-              onMouseUp={onTextClick}
+              onMouseUp={(e) => { onTextClick(); trackCaretParagraph(e.currentTarget.selectionStart); }}
+              onKeyUp={(e) => trackCaretParagraph(e.currentTarget.selectionStart)}
               spellCheck={false}
               style={{ scrollbarGutter: "stable" }}
               className="absolute inset-0 z-10 h-full w-full resize-none overflow-y-auto bg-transparent px-14 py-8 font-sans text-[14.5px] leading-[28px] text-transparent caret-[#1e2b23] outline-none selection:bg-[rgba(52,201,134,0.32)] placeholder:text-[#9aa89e]"
@@ -614,15 +718,22 @@ export default function Editor({ app }: { app: AppCtx }) {
       {/* rail */}
       <aside className="flex w-[340px] shrink-0 flex-col border-l border-ink-700 bg-ink-900/60">
         <div className="flex border-b border-ink-700">
-          {(["issues", "patterns", "changes", "versions"] as const).map((t) => (
+          {(["issues", "linguistics", "patterns", "changes", "versions"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)}
-              className={"flex-1 px-1 py-3 font-display text-[11px] font-semibold transition-colors " + (tab === t ? "bg-ink-850 text-mint-300 shadow-[inset_0_-2px_0_#34c986]" : "text-mist-500 hover:text-mist-200")}>
-              {t === "issues" ? "Issues " + visibleIssues.length : t === "patterns" ? "Patterns" : t === "changes" ? "Changes " + app.changes.length : "Versions"}
+              className={"flex-1 px-1 py-3 font-display text-[10.5px] font-semibold transition-colors " + (tab === t ? "bg-ink-850 text-mint-300 shadow-[inset_0_-2px_0_#34c986]" : "text-mist-500 hover:text-mist-200")}>
+              {t === "issues" ? "Issues " + visibleIssues.length : t === "linguistics" ? "Voice/Ling" : t === "patterns" ? "Patterns" : t === "changes" ? "Changes" : "Vers."}
             </button>
           ))}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          {tab === "linguistics" && (
+            <LinguisticRail
+              text={voiceScope === "doc" ? app.doc : activeParagraph}
+              scopeLabel={voiceScope === "doc" ? "Entire document" : `Paragraph ${safeParaIdx + 1} (${activeParagraph.split(/\s+/).filter(Boolean).length} words)`}
+              onSplitPara={splitActiveParagraph}
+            />
+          )}
           {tab === "issues" && (
             visibleIssues.length === 0 ? (
               <Empty icon={<IcCheck size={22} className="text-mint-500" />} title="No findings" sub="Spelling, grammar, clarity and style checks all pass." />
@@ -792,17 +903,17 @@ export default function Editor({ app }: { app: AppCtx }) {
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink-950/70 p-4 backdrop-blur-[2px]" onClick={() => setPatternModal(null)}>
           <div className="anim-rise w-full max-w-2xl rounded-lg border border-ink-600 bg-ink-900" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-ink-700 px-5 py-3.5">
-              <p className="font-display text-[15px] font-bold text-mist-100">Rewrite ¶{patternModal.index + 1} for variation</p>
+              <p className="font-display text-[15px] font-bold text-mist-100">{patternModal.title ?? `Rewrite ¶${patternModal.index + 1} for variation`}</p>
               <button className="rounded p-1 text-mist-400 hover:text-mist-100" onClick={() => setPatternModal(null)}><IcX size={16} /></button>
             </div>
-            <div className="grid gap-4 p-5 md:grid-cols-2">
+            <div className="grid max-h-[60vh] gap-4 overflow-y-auto p-5 md:grid-cols-2">
               <div>
                 <p className="overline-label mb-1.5">Before</p>
-                <p className="rounded-md border border-ink-700 bg-ink-800/60 p-3 text-[12.5px] leading-relaxed text-mist-400">{patternModal.before}</p>
+                <p className="whitespace-pre-line rounded-md border border-ink-700 bg-ink-800/60 p-3 text-[12.5px] leading-relaxed text-mist-400">{patternModal.before}</p>
               </div>
               <div>
                 <p className="overline-label mb-1.5">After</p>
-                <p className="rounded-md border border-mint-600/30 bg-mint-900/25 p-3 text-[12.5px] leading-relaxed text-mist-100">{patternModal.after}</p>
+                <p className="whitespace-pre-line rounded-md border border-mint-600/30 bg-mint-900/25 p-3 text-[12.5px] leading-relaxed text-mist-100">{patternModal.after}</p>
               </div>
             </div>
             <div className="flex justify-end gap-2 border-t border-ink-700 px-5 py-3.5">
