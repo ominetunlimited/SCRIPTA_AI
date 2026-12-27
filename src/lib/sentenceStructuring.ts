@@ -60,29 +60,36 @@ export function countSyllables(raw: string): number {
 export function rhymeKey(raw: string): string {
   const w = raw.toLowerCase().replace(/[^a-z]/g, "");
   if (w.length < 3) return w;
-  // Normalise common English spelling-to-sound rhyme endings
-  const normalized = w
-    .replace(/igh(t|ts)?$/, "ITE$1")
-    .replace(/eigh(t)?$/, "ATE$1")
-    .replace(/ation(s)?$/, "ASHUN$1")
-    .replace(/ition(s)?$/, "ISHUN$1")
-    .replace(/tion(s)?$/, "SHUN$1")
-    .replace(/sion(s)?$/, "ZHUN$1")
-    .replace(/ness$/, "NES")
-    .replace(/ment(s)?$/, "MENT$1")
-    .replace(/ous$/, "US")
-    .replace(/eed$/, "EED")
-    .replace(/ead$/, "ED")
-    .replace(/ove$/, "OV")
-    .replace(/are$/, "AIR")
-    .replace(/air$/, "AIR")
-    .replace(/ear$/, "EER")
-    .replace(/oo([a-z])$/, "OO$1")
-    .replace(/ay$/, "AE")
-    .replace(/ey$/, "EE")
-    .replace(/ie$/, "EE");
-
-  const m = normalized.match(/[AEIOUaeiouy]+[^AEIOUaeiouy]*$/);
+  // Normalise common English spelling-to-sound rhyme endings (canonical phonetic keys)
+  const rules: [RegExp, string][] = [
+    [/ight(s)?$/, "ite$1"],
+    [/igh$/, "igh"],
+    [/eight(s)?$/, "ate$1"],
+    [/ation(s)?$/, "ation$1"],
+    [/ition(s)?$/, "ition$1"],
+    [/tion(s)?$/, "shun$1"],
+    [/sion(s)?$/, "zhun$1"],
+    [/ness$/, "ness"],
+    [/ment(s)?$/, "ment$1"],
+    [/ous$/, "us"],
+    [/eed$/, "eed"],
+    [/ead$/, "ed"],
+    [/ove$/, "ove"],
+    [/are$/, "air"],
+    [/air$/, "air"],
+    [/ear$/, "eer"],
+    [/ay$/, "ay"],
+    [/ey$/, "ee"],
+    [/ie$/, "ee"],
+  ];
+  for (const [re, key] of rules) {
+    const hit = w.match(re);
+    if (hit) {
+      const suffix = hit[1] ?? "";
+      return key.replace("$1", suffix);
+    }
+  }
+  const m = w.match(/[aeiouy]+[^aeiouy]*$/);
   return m ? m[0].toLowerCase() : w.slice(-3);
 }
 

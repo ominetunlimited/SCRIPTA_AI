@@ -63,8 +63,9 @@ export function auditHallucinationsLocal(doc: string): HallucinationReport {
     }
   });
 
-  // 2. Temporal / future-year checks
-  const years = [...doc.matchAll(/\b(19\d{2}|20\d{2})\b/g)].map((m) => parseInt(m[1], 10));
+  // 2. Temporal / future-year checks (ignore years embedded inside DOIs/URLs)
+  const docNoIds = doc.replace(/10\.\d{4,9}\/[^\s),;"']+/g, "");
+  const years = [...docNoIds.matchAll(/\b(19\d{2}|20\d{2})\b/g)].map((m) => parseInt(m[1], 10));
   const futureYears = [...new Set(years.filter((y) => y > currentYear))];
   for (const fy of futureYears) {
     audits.push({
