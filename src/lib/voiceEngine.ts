@@ -81,7 +81,7 @@ export function analyzeVoiceProfile(text: string): VoiceProfileReport {
   const n = Math.max(1, words.length);
   const lower = text.toLowerCase();
 
-  const scale = (hits: number) => Math.min(100, Math.round(14 + (hits / n) * 950));
+  const scale = (hits: number) => (words.length === 0 ? 0 : Math.min(100, Math.round(14 + (hits / n) * 950)));
   const emotions: EmotionAxis[] = [
     { label: "Warmth", score: scale(countHits(words, LEX.warmth)), cue: "Human-centred & empathetic diction" },
     { label: "Authority", score: scale(countHits(words, LEX.authority)), cue: "Decisive, institutional framing" },

@@ -123,6 +123,17 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             <PanelHead icon={<IcDashboard size={14} />} title="Document health — live composite" right={
               <span className="chip">{running ? "engines running" : "all 13 passes ready"}</span>
             } />
+            {a.words === 0 ? (
+              <div className="flex flex-col items-center gap-3 px-4 py-14 text-center">
+                <p className="font-display text-[15px] font-semibold text-mist-200">No document content yet</p>
+                <p className="max-w-md text-[12px] leading-relaxed text-mist-500">
+                  Every figure on this dashboard is computed from the text in your editor. Write, paste or upload a document and the analysis will run on it.
+                </p>
+                <div className="flex gap-2">
+                  <button className="btn-primary" onClick={() => app.nav("editor")}><IcPen size={13} /> Open editor</button>
+                </div>
+              </div>
+            ) : (
             <div className="flex flex-col gap-5 p-4 md:flex-row md:items-center">
               <div className="flex shrink-0 flex-col items-center gap-2">
                 <Gauge value={scores.document} size={148} stroke={11} color={toneColor(scores.document)}>
@@ -148,6 +159,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                 })}
               </div>
             </div>
+            )}
           </div>
 
           {/* rhythm + stats */}
