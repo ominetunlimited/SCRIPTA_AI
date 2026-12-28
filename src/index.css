@@ -54,25 +54,25 @@
 }
 
 @theme {
-  --font-display: "Space Grotesk", "IBM Plex Sans", sans-serif;
-  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Newsreader", Georgia, serif;
+  --font-sans: "Inter", "Segoe UI", sans-serif;
   --font-serif: "Newsreader", Georgia, serif;
-  --font-mono: "IBM Plex Mono", "SFMono-Regular", monospace;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", monospace;
 
-  --color-ink-950: #070c0a;
-  --color-ink-900: #0b1210;
-  --color-ink-850: #0f1815;
-  --color-ink-800: #131e1a;
-  --color-ink-700: #1b2925;
-  --color-ink-600: #263833;
-  --color-ink-500: #35493f;
+  --color-ink-950: #0a0705;
+  --color-ink-900: #120d09;
+  --color-ink-850: #1a130e;
+  --color-ink-800: #241a13;
+  --color-ink-700: #33261c;
+  --color-ink-600: #4a3828;
+  --color-ink-500: #6b523d;
 
-  --color-mist-100: #eef4ef;
-  --color-mist-200: #dce7df;
-  --color-mist-300: #c0d1c6;
-  --color-mist-400: #9ab2a5;
-  --color-mist-500: #7c9488;
-  --color-mist-600: #5f7568;
+  --color-mist-100: #f7f1e7;
+  --color-mist-200: #ece2d0;
+  --color-mist-300: #d6c9b0;
+  --color-mist-400: #b8a88a;
+  --color-mist-500: #94826a;
+  --color-mist-600: #7a6852;
 
   --color-mint-300: #8fedc0;
   --color-mint-400: #57de9f;
@@ -108,8 +108,8 @@ body {
   background-color: var(--color-ink-950);
   color: var(--color-mist-200);
   background-image:
-    radial-gradient(1100px 520px at 88% -10%, rgba(66, 184, 214, 0.075), transparent 62%),
-    radial-gradient(900px 560px at -12% 112%, rgba(52, 201, 134, 0.07), transparent 60%),
+    radial-gradient(1100px 520px at 88% -10%, rgba(229, 166, 60, 0.10), transparent 62%),
+    radial-gradient(900px 560px at -12% 112%, rgba(227, 98, 80, 0.08), transparent 60%),
     repeating-linear-gradient(0deg, rgba(192, 209, 198, 0.026) 0 1px, transparent 1px 36px),
     repeating-linear-gradient(90deg, rgba(192, 209, 198, 0.026) 0 1px, transparent 1px 36px);
   background-attachment: fixed;
