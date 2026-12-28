@@ -3,7 +3,7 @@ import type { AppCtx } from "../state";
 import { CORPUS, INDEX_COVERAGE, type MatchType } from "../lib/data";
 import { wordTokens } from "../lib/analysis";
 import { verifyPlagiarismLive, type PlagiarismScanReport } from "../lib/plagiarism";
-import { Gauge, Meter, PanelHead, IcRadar, IcGlobe, IcCheck, IcX, IcZap } from "./ui";
+import { Gauge, Meter, PanelHead, IcRadar, IcGlobe, IcCheck, IcX, IcZap, EmptyDoc } from "./ui";
 
 const MODES: { id: MatchType | "crosslang" | "code" | "self"; label: string }[] = [
   { id: "exact", label: "Exact Match" },
@@ -67,6 +67,18 @@ export default function Originality({ app }: { app: AppCtx }) {
       setProgress("");
     }
   };
+
+  if (app.analysis.words === 0) {
+    return (
+      <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
+        <div>
+          <p className="overline-label">Plagiarism intelligence · real work verification</p>
+          <h1 className="font-display text-[24px] font-bold tracking-tight text-mist-100">Originality console</h1>
+        </div>
+        <EmptyDoc onOpenEditor={() => app.nav("editor")} sub="Originality is checked against the text you supply. Write, paste or import a document, then run the live verification against OpenAlex, CrossRef and Wikipedia." />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">

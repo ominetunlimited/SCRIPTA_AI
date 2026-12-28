@@ -71,7 +71,21 @@ export const IcLogo = (p: IconProps) => (
   </svg>
 );
 
-// --------------------------------- gauge ----------------------------------
+export function EmptyDoc({ onOpenEditor, title, sub }: { onOpenEditor?: () => void; title?: string; sub?: string }) {
+  return (
+    <div className="panel flex flex-col items-center gap-3 px-6 py-20 text-center">
+      <p className="font-display text-[18px] font-semibold text-mist-100">{title ?? "No document loaded"}</p>
+      <p className="max-w-md text-[12.5px] leading-relaxed text-mist-500">
+        {sub ?? "Every figure on this panel is computed from the text you supply. Write, paste or import a document and the analysis will run on it."}
+      </p>
+      {onOpenEditor && (
+        <button className="btn-primary" onClick={onOpenEditor}><IcPen size={13} /> Open editor</button>
+      )}
+    </div>
+  );
+}
+
+// -------------------------------- gauge ----------------------------------
 
 export function Gauge({ value, size = 92, stroke = 7, color, track = "#282622", children, }: {
   value: number; size?: number; stroke?: number; color: string; track?: string;

@@ -84,7 +84,9 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
           <p className="overline-label">Research intelligence · Scispace / Scite / Jenni-grade</p>
           <h1 className="font-display text-[24px] font-bold tracking-tight text-mist-100">Citations &amp; reference forensics</h1>
           <p className="mt-0.5 text-[12.5px] text-mist-500">
-            {r.refs.length} references parsed · {r.identifiers.length} identifiers · {r.issueCount} integrity issues · {claimPostures.length} cited claims
+            {app.analysis.words === 0
+              ? "No document loaded — add text to check citations and references"
+              : `${r.refs.length} references parsed · ${r.identifiers.length} identifiers · ${r.issueCount} integrity issues · ${claimPostures.length} cited claims`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

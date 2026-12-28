@@ -1,6 +1,6 @@
 import React from "react";
 import type { AppCtx } from "../state";
-import { Gauge, Meter, PanelHead, IcShield, IcAlert, IcInfo, IcCheck, IcShuffle } from "./ui";
+import { Gauge, Meter, PanelHead, IcShield, IcAlert, IcInfo, IcCheck, IcShuffle, IcPen } from "./ui";
 import type { RiskBand } from "../lib/analysis";
 
 const BAND_META: Record<RiskBand, { label: string; color: string }> = {
@@ -22,6 +22,23 @@ export default function RiskPanel({ app }: { app: AppCtx }) {
   const ci = app.settings.showCI;
   const paragraphs = app.analysis.paragraphRisks;
   const docTooShort = app.analysis.words < 80;
+  const noDoc = app.analysis.words === 0;
+
+  if (noDoc) {
+    return (
+      <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
+        <div>
+          <p className="overline-label">AI writing risk analysis</p>
+          <h1 className="font-display text-[24px] font-bold tracking-tight text-mist-100">Probabilistic assessment, not a verdict</h1>
+        </div>
+        <div className="panel flex flex-col items-center gap-3 px-6 py-20 text-center">
+          <p className="font-display text-[18px] font-semibold text-mist-100">No document loaded</p>
+          <p className="max-w-md text-[12.5px] leading-relaxed text-mist-500">The risk profile is computed from your text. Write, paste or import a document to see it.</p>
+          <button className="btn-primary" onClick={() => app.nav("editor")}><IcPen size={13} /> Open editor</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">

@@ -240,10 +240,14 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
               <span className="led" />{app.savedAt ? "autosaved " + timeAgo(app.savedAt) : "autosave on"}
             </span>
             <span className="chip tabular-nums"><IcFile size={11} />{analysis.words} words</span>
-            <span className="chip tabular-nums"><IcClock size={11} />{analysis.readingTimeMin}m</span>
-            <span className="chip tabular-nums" style={{ color: analysis.risk.probability < 30 ? "#a3d9bd" : "#c9a45c" }}>
-              risk {analysis.risk.probability}%
-            </span>
+            {analysis.words > 0 && (
+              <>
+                <span className="chip tabular-nums"><IcClock size={11} />{analysis.readingTimeMin}m</span>
+                <span className="chip tabular-nums" style={{ color: analysis.risk.probability < 30 ? "#a3d9bd" : "#c9a45c" }}>
+                  risk {analysis.risk.probability}%
+                </span>
+              </>
+            )}
           </div>
 
           <div className="ml-auto flex items-center gap-2">
@@ -258,7 +262,8 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
               </div>
             )}
 
-            <button onClick={app.runScan} disabled={scan.running}
+            <button onClick={app.runScan} disabled={scan.running || analysis.words === 0}
+              title={analysis.words === 0 ? "Write or paste a document first" : "Run a full scan of the current document"}
               className="btn-primary disabled:cursor-not-allowed disabled:opacity-60">
               <IcZap size={14} /> {scan.running ? "Scanning…" : "Scan document"}
             </button>

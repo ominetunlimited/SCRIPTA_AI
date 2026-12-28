@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import type { AppCtx } from "../state";
 import { computeFingerprint, compareWith, styleShifts, SEED_PROFILES, DIMENSION_LABELS, type Profile } from "../lib/fingerprint";
-import { Gauge, Meter, PanelHead, IcShield, IcZap, IcAlert, IcCheck } from "./ui";
+import { Gauge, Meter, PanelHead, IcShield, IcZap, IcAlert, IcCheck, EmptyDoc } from "./ui";
 
 const fmt = (v: number) => (v >= 10 ? v.toFixed(0) : v.toFixed(2));
 
@@ -25,6 +25,18 @@ export default function FingerprintPanel({ app }: { app: AppCtx }) {
   };
 
   const consistencyColor = pct >= 80 ? "#55b388" : pct >= 62 ? "#b08a4a" : "#c45a4e";
+
+  if (app.analysis.words === 0) {
+    return (
+      <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
+        <div>
+          <p className="overline-label">Authorship</p>
+          <h1 className="font-display text-[24px] font-bold tracking-tight text-mist-100">Writing fingerprint</h1>
+        </div>
+        <EmptyDoc onOpenEditor={() => app.nav("editor")} sub="Your stylometric fingerprint is built from your document. Write, paste or import a document to compare it against the reference profiles." />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">

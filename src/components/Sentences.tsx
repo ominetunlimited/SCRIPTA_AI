@@ -3,7 +3,7 @@ import type { AppCtx } from "../state";
 import { splitSentences, wordTokens } from "../lib/analysis";
 import { splitBodyReferences } from "../lib/data";
 import { splitLong, varyOpener } from "../lib/paraphrase";
-import { PanelHead, IcCheck, IcX, IcZap, IcLayers } from "./ui";
+import { PanelHead, IcCheck, IcX, IcZap, IcLayers, EmptyDoc } from "./ui";
 
 const CONNECTIVES = ["however", "moreover", "furthermore", "therefore", "thus", "consequently", "nevertheless", "additionally", "meanwhile", "in contrast", "in addition", "for instance", "for example", "specifically", "notably"];
 
@@ -128,6 +128,10 @@ export default function Sentences({ app }: { app: AppCtx }) {
           Rhythm, variation and load at the sentence and paragraph level. Every finding has an execute button.
         </p>
       </div>
+      {sentences.length === 0 && (
+        <EmptyDoc onOpenEditor={() => app.nav("editor")} sub="Sentence rhythm, variation and load are computed from your text. Write, paste or import a document to see them." />
+      )}
+      {sentences.length > 0 && (<>
 
       <div className="grid gap-4 lg:grid-cols-3">
         {/* rhythm histogram */}
@@ -214,6 +218,7 @@ export default function Sentences({ app }: { app: AppCtx }) {
         <IcCheck size={13} className="text-mint-500" />
         All actions write through the same change tracker as the editor, so every split or variation is reversible from the Changes tab.
       </div>
+      </>)}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { toneColor, riskColor, severityRank } from "../lib/analysis";
 import { CATEGORY_META, type IssueCategory } from "../lib/linguistics";
 import { openPrintablePdfReport } from "../lib/exports";
 import { downloadBrowserExtensionZip } from "../lib/extensionKit";
-import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert, IcShuffle, IcDownload, IcGlobe, useCountUp } from "./ui";
+import { Gauge, Bar, PanelHead, IcDashboard, IcZap, IcShield, IcRadar, IcBook, IcPen, IcAlert, IcShuffle, IcDownload, IcGlobe, IcFile, useCountUp } from "./ui";
 
 function Num({ value, className }: { value: number; className?: string }) {
   const v = useCountUp(value);
@@ -63,6 +63,8 @@ export default function Dashboard({ app }: { app: AppCtx }) {
     }] : []),
   ].sort((x, y) => severityRank(y.sev) - severityRank(x.sev)).slice(0, 7);
 
+  const hasContent = a.words > 0;
+
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
       {/* heading row */}
@@ -73,16 +75,33 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             Overall document health
           </h1>
           <p className="mt-0.5 text-[12.5px] text-mist-500">
-            {app.scan.lastRun ? "Last full scan " + timeAgo(app.scan.lastRun) : "No full scan yet"} · {ENGINE_NAMES.length} passes · {a.words} words analysed
+            {hasContent
+              ? `${app.scan.lastRun ? "Last full scan " + timeAgo(app.scan.lastRun) : "No full scan yet"} · ${ENGINE_NAMES.length} passes · ${a.words} words analysed`
+              : "No document loaded — nothing to analyse yet"}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn-ghost" onClick={() => app.nav("editor")}><IcPen size={13} /> Open editor</button>
-          <button className="btn-primary" onClick={app.runScan} disabled={running}>
-            <IcZap size={14} /> {running ? "Scanning…" : "Re-run scan"}
-          </button>
+          {hasContent && (
+            <button className="btn-primary" onClick={app.runScan} disabled={running}>
+              <IcZap size={14} /> {running ? "Scanning…" : "Re-run scan"}
+            </button>
+          )}
         </div>
       </div>
+
+      {!hasContent ? (
+        <div className="panel flex flex-col items-center gap-3 px-6 py-20 text-center">
+          <p className="font-display text-[18px] font-semibold text-mist-100">No document loaded</p>
+          <p className="max-w-md text-[12.5px] leading-relaxed text-mist-500">
+            Every figure on this dashboard is computed from the text you supply. Write in the editor, paste text, or import a file, and the analysis will run on that document only.
+          </p>
+          <div className="mt-1 flex flex-wrap justify-center gap-2">
+            <button className="btn-primary" onClick={() => app.nav("editor")}><IcPen size={13} /> Start writing</button>
+            <button className="btn-ghost" onClick={() => app.setDocsOpen(true)}><IcFile size={13} /> <span>Documents</span></button>
+          </div>
+        </div>
+      ) : (<>
 
       {/* crisp instrument quick-action rail */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -123,17 +142,6 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             <PanelHead icon={<IcDashboard size={14} />} title="Document health — live composite" right={
               <span className="chip">{running ? "engines running" : "all 13 passes ready"}</span>
             } />
-            {a.words === 0 ? (
-              <div className="flex flex-col items-center gap-3 px-4 py-14 text-center">
-                <p className="font-display text-[15px] font-semibold text-mist-200">No document content yet</p>
-                <p className="max-w-md text-[12px] leading-relaxed text-mist-500">
-                  Every figure on this dashboard is computed from the text in your editor. Write, paste or upload a document and the analysis will run on it.
-                </p>
-                <div className="flex gap-2">
-                  <button className="btn-primary" onClick={() => app.nav("editor")}><IcPen size={13} /> Open editor</button>
-                </div>
-              </div>
-            ) : (
             <div className="flex flex-col gap-5 p-4 md:flex-row md:items-center">
               <div className="flex shrink-0 flex-col items-center gap-2">
                 <Gauge value={scores.document} size={148} stroke={11} color={toneColor(scores.document)}>
@@ -159,7 +167,6 @@ export default function Dashboard({ app }: { app: AppCtx }) {
                 })}
               </div>
             </div>
-            )}
           </div>
 
           {/* rhythm + stats */}
@@ -320,6 +327,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
           </div>
         </div>
       </div>
+      </>)}
     </div>
   );
 }

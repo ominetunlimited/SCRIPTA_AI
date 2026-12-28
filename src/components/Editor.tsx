@@ -771,14 +771,20 @@ export default function Editor({ app }: { app: AppCtx }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {tab === "linguistics" && (
-            <LinguisticRail
-              text={voiceScope === "doc" ? app.doc : activeParagraph}
-              scopeLabel={voiceScope === "doc" ? "Entire document" : `Paragraph ${safeParaIdx + 1} (${activeParagraph.split(/\s+/).filter(Boolean).length} words)`}
-              onSplitPara={splitActiveParagraph}
-            />
+            a.words === 0 ? (
+              <Empty icon={<IcPen size={22} className="text-mist-500" />} title="Nothing to analyse yet" sub="Start writing or paste text — voice, rhythm and linguistics are computed from your document." />
+            ) : (
+              <LinguisticRail
+                text={voiceScope === "doc" ? app.doc : activeParagraph}
+                scopeLabel={voiceScope === "doc" ? "Entire document" : `Paragraph ${safeParaIdx + 1} (${activeParagraph.split(/\s+/).filter(Boolean).length} words)`}
+                onSplitPara={splitActiveParagraph}
+              />
+            )
           )}
           {tab === "issues" && (
-            visibleIssues.length === 0 ? (
+            a.words === 0 ? (
+              <Empty icon={<IcPen size={22} className="text-mist-500" />} title="Nothing to check yet" sub="Spelling, grammar, paragraphing and style checks run on your text as you write." />
+            ) : visibleIssues.length === 0 ? (
               <Empty icon={<IcCheck size={22} className="text-mint-500" />} title="No findings" sub="Spelling, grammar, paragraphing, spacing and style checks all pass." />
             ) : (
               <div className="space-y-4">
@@ -886,6 +892,9 @@ export default function Editor({ app }: { app: AppCtx }) {
           )}
 
           {tab === "patterns" && (
+            a.words === 0 ? (
+              <Empty icon={<IcPen size={22} className="text-mist-500" />} title="Nothing to scan yet" sub="Paragraph rhythm and formulaic-pattern checks run on your text." />
+            ) : (
             <ul className="space-y-1.5">
               {a.paragraphRisks.filter((p) => p.band === "elevated" || p.band === "high" || p.band === "moderate").map((p) => (
                 <li key={p.index} className="rounded-md border border-ink-700 bg-ink-850 p-2.5">
@@ -898,6 +907,7 @@ export default function Editor({ app }: { app: AppCtx }) {
                 <Empty icon={<IcCheck size={22} className="text-mint-500" />} title="No formulaic patterns" sub="No paragraph reads as machine-consistent enough to warrant a rewrite." />
               )}
             </ul>
+            )
           )}
 
           {tab === "changes" && (

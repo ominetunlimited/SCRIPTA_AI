@@ -45,6 +45,15 @@ function loadWorkspace(): StoredWorkspace | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredWorkspace;
     if (typeof parsed.doc !== "string" || !parsed.settings) return null;
+    // Drop a stale workspace that still carries the retired built-in demo
+    // manuscript (old title / old sample opener), so no one is served the
+    // example document after the purge. A writer's own text is never touched.
+    const isDemoTitle = /^Machine-Assisted Authorship: Integrity, Detection/.test(parsed.title || "");
+    const isDemoBody = /^Universities have spent the last three years reacting to a problem they could not name\./.test(parsed.doc || "");
+    if (isDemoTitle || isDemoBody) {
+      localStorage.removeItem(STORE_KEY);
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -54,7 +63,12 @@ function loadWorkspace(): StoredWorkspace | null {
 export default function App() {
   const stored = useMemo(loadWorkspace, []);
   const initialDocs = useMemo<DocumentRecord[]>(() => {
-    if (stored?.documents?.length) return stored.documents;
+    // Also strip the retired demo manuscript out of any stored document list.
+    const storedDocs = (stored?.documents ?? []).filter((d) =>
+      !(/^Machine-Assisted Authorship: Integrity, Detection/.test(d.title || "") ||
+        /^Universities have spent the last three years reacting to a problem they could not name\./.test(d.body || "")),
+    );
+    if (storedDocs.length) return storedDocs;
     return [
       {
         id: "doc-initial",
