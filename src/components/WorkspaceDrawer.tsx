@@ -2,9 +2,10 @@ import React from "react";
 import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
 import { wordTokens } from "../lib/analysis";
-import { SAMPLE_DOC, SAMPLE_TITLE } from "../lib/data";
 import { IcX, IcFile, IcPlus } from "./ui";
 
+// Structural scaffolding only — section headings and blank space, no example
+// paragraphs. The writer fills in their own content.
 const TEMPLATES: { id: string; label: string; desc: string; title: string; body: string }[] = [
   {
     id: "blank",
@@ -17,22 +18,15 @@ const TEMPLATES: { id: string; label: string; desc: string; title: string; body:
     id: "paper",
     label: "Academic paper (IMRaD)",
     desc: "Abstract, intro, methods, results, references",
-    title: "Empirical Study Title",
-    body: `Abstract\n\nState the research question, method, key finding, and practical implication in 120–200 words.\n\nIntroduction\n\nIntroduce the problem context, identify the gap in prior literature, and state the thesis clearly.\n\nMethods\n\nDescribe the corpus, sampling criteria, measurement instruments, and analytical procedure so others can replicate the work.\n\nResults\n\nReport findings objectively using exact figures, confidence intervals, and tables where helpful.\n\nDiscussion\n\nInterpret what the results mean, compare with prior studies, note limitations, and suggest directions for future research.\n\nReferences\n\n`,
+    title: "Untitled document",
+    body: "Abstract\n\n\n\nIntroduction\n\n\n\nMethods\n\n\n\nResults\n\n\n\nDiscussion\n\n\n\nReferences\n\n",
   },
   {
     id: "litreview",
     label: "Literature review matrix",
-    desc: "Synthesise sources, claims, and gaps",
-    title: "Literature Review",
-    body: `Scope and Search Strategy\n\nDefine the databases queried, inclusion criteria, date range, and core keywords.\n\nTheme 1: Foundational Debates\n\nCompare converging and contrasting findings across primary authors rather than summarising each paper in isolation.\n\nTheme 2: Methodological Limitations\n\nIdentify measurement flaws, sample bias, or unresolved contradictions.\n\nResearch Gap and Synthesis\n\nArticulate exactly what remains unknown and why the present study addresses it.\n\nReferences\n\n`,
-  },
-  {
-    id: "sample",
-    label: "Sample Integrity Paper",
-    desc: "Restore SCRIPTA's demo manuscript",
-    title: SAMPLE_TITLE,
-    body: SAMPLE_DOC,
+    desc: "Scope, themes, gap, references",
+    title: "Untitled document",
+    body: "Scope and Search Strategy\n\n\n\nTheme 1\n\n\n\nTheme 2\n\n\n\nResearch Gap and Synthesis\n\n\n\nReferences\n\n",
   },
 ];
 

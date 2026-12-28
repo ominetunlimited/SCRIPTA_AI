@@ -228,8 +228,8 @@ export function analyzeResearch(doc: string): ResearchReport {
 export type CitationStyle = "APA" | "MLA" | "Chicago" | "Harvard" | "IEEE" | "Vancouver" | "OSCOLA";
 
 // ---------------------------------------------------------------------------
-// Citation finder — a curated snapshot of the verified index. SCRIPTA never
-// invents a source: unmatched claims return zero results, and the UI says so.
+// Citation finder. SCRIPTA never invents a source: unmatched claims return
+// zero results, and the UI says so.
 // ---------------------------------------------------------------------------
 export interface SourceCandidate {
   id: string;
@@ -244,78 +244,19 @@ export interface SourceCandidate {
   keywords: string[];
 }
 
-export const SOURCE_INDEX: SourceCandidate[] = [
-  {
-    id: "src-lecun", authors: "LeCun, Y., Bengio, Y. & Hinton, G.", title: "Deep learning",
-    venue: "Nature", year: "2015", kind: "article", doi: "10.1038/nature14539",
-    publisher: "Springer Nature", keywords: ["deep", "learning", "neural", "networks", "ai", "models", "representation"],
-  },
-  {
-    id: "src-vaswani", authors: "Vaswani, A. et al.", title: "Attention is all you need",
-    venue: "Advances in Neural Information Processing Systems", year: "2017", kind: "article", arxiv: "arXiv:1706.03762",
-    publisher: "NeurIPS", keywords: ["transformer", "attention", "language", "model", "sequence", "translation"],
-  },
-  {
-    id: "src-bender", authors: "Bender, E. M., Gebru, T., McMillan-Major, A. & Shmitchell", title: "On the dangers of stochastic parrots: Can language models be too big?",
-    venue: "Proceedings of FAccT", year: "2021", kind: "article", doi: "10.1145/3442188.3445922",
-    publisher: "ACM", keywords: ["language", "models", "bias", "risk", "detection", "generated", "text", "ethics"],
-  },
-  {
-    id: "src-biber", authors: "Biber, D.", title: "Variation across Speech and Writing",
-    venue: "Cambridge University Press", year: "1988", kind: "book",
-    publisher: "Cambridge University Press", keywords: ["style", "variation", "genre", "register", "corpus", "writing", "voice", "fingerprint"],
-  },
-  {
-    id: "src-pennebaker", authors: "Pennebaker, J. W.", title: "The Secret Life of Pronouns",
-    venue: "Bloomsbury Press", year: "2011", kind: "book",
-    publisher: "Bloomsbury", keywords: ["pronouns", "style", "voice", "psychology", "authorship", "function", "words"],
-  },
-  {
-    id: "src-hyland", authors: "Hyland, K.", title: "Metadiscourse: Exploring Interaction in Writing",
-    venue: "Continuum", year: "2005", kind: "book",
-    publisher: "Continuum", keywords: ["academic", "writing", "metadiscourse", "transitions", "rhetoric", "clarity", "reader"],
-  },
-  {
-    id: "src-swales", authors: "Swales, J. M.", title: "Genre Analysis: English in Academic and Research Settings",
-    venue: "Cambridge University Press", year: "1990", kind: "book",
-    publisher: "Cambridge University Press", keywords: ["genre", "academic", "structure", "introduction", "research", "moves"],
-  },
-  {
-    id: "src-booth", authors: "Booth, W. C., Colomb, G. G. & Williams, J. M.", title: "The Craft of Research",
-    venue: "University of Chicago Press", year: "2016", kind: "book",
-    publisher: "University of Chicago Press", keywords: ["research", "argument", "claim", "evidence", "question", "methods"],
-  },
-  {
-    id: "src-cope", authors: "Committee on Publication Ethics", title: "COPE Core Practices",
-    venue: "COPE Guidelines", year: "2019", kind: "report",
-    publisher: "COPE", keywords: ["ethics", "publication", "plagiarism", "integrity", "retraction", "misconduct"],
-  },
-  {
-    id: "src-apa", authors: "American Psychological Association", title: "Publication Manual of the American Psychological Association (7th ed.)",
-    venue: "APA", year: "2020", kind: "book",
-    publisher: "APA", keywords: ["citation", "style", "apa", "formatting", "references", "bias", "language"],
-  },
-];
+// No curated source snapshot is bundled. SCRIPTA never invents a source:
+// unmatched claims return zero results and the UI suggests a live search.
+export const SOURCE_INDEX: SourceCandidate[] = [];
 
-export function findSources(claim: string, online: boolean): { results: SourceCandidate[]; note: string } {
-  const tokens = new Set(claim.toLowerCase().match(/[a-z]{4,}/g) ?? []);
-  const scored = SOURCE_INDEX.map((s) => {
-    const hits = s.keywords.filter((k) => tokens.has(k) || claim.toLowerCase().includes(k)).length;
-    return { s, hits };
-  }).filter((x) => x.hits > 0)
-    .sort((a, b) => b.hits - a.hits)
-    .slice(0, 4);
+export function findSources(_claim: string, online: boolean): { results: SourceCandidate[]; note: string } {
   if (!online) {
-    return { results: scored.slice(0, 2).map((x) => x.s), note: "Offline: showing the locally cached subset of the index only. Reconnect for the full lookup." };
+    return { results: [], note: "Offline: no local source snapshot is bundled. Reconnect to run a live search." };
   }
   return {
-    results: scored.map((x) => x.s),
-    note: scored.length
-      ? "Matched against the verified index snapshot. SCRIPTA never invents sources: if nothing matches, nothing is returned."
-      : "No verified source matches this claim. SCRIPTA will not fabricate a citation; consider broadening the claim or searching a live database.",
+    results: [],
+    note: "No source snapshot is bundled. SCRIPTA will not fabricate a citation — use the live scholarly search above to query OpenAlex and CrossRef.",
   };
 }
-
 export function formatRef(r: RefEntry, style: CitationStyle): string {
   if (!r.title && !r.venue) return r.raw;
   const authors = r.authors

@@ -11,30 +11,15 @@ const PAIRS: [string, string][] = [
   ["programme", "program"],
 ];
 
-// Sentence with slots; slot index maps into PAIRS.
-const SENTENCE: (string | number)[] = [
-  "The ", 0, " will ", 1, " the ", 2, " and ", 4, " of every ", 5, " on the register.",
-];
-
-function Specimen({ dialect }: { dialect: Dialect }) {
+// Variant chips only — no example prose is shown on the gate.
+function VariantChips({ dialect }: { dialect: Dialect }) {
   const col = dialect === "british" ? 0 : 1;
   return (
-    <p className="font-serif text-[15px] leading-[1.9] text-mist-300">
-      {SENTENCE.map((part, i) =>
-        typeof part === "string" ? (
-          <span key={i}>{part}</span>
-        ) : (
-          <mark
-            key={i}
-            className="mx-0.5 rounded-sm bg-mint-900/70 px-1 py-0.5 font-medium text-mint-300 transition-colors duration-300"
-            style={{ textDecoration: "underline", textDecorationStyle: "wavy", textDecorationColor: "rgba(85, 179, 136, 0.45)", textUnderlineOffset: 4 }}
-          >
-            {PAIRS[part][col]}
-          </mark>
-        ),
-      )}
-      <span className="ml-1 inline-block h-[1.1em] w-[2px] translate-y-[3px] bg-mint-400" style={{ animation: "caret-blink 1.1s steps(1) infinite" }} />
-    </p>
+    <div className="flex flex-wrap gap-1.5">
+      {PAIRS.map((p, i) => (
+        <span key={i} className="rounded-sm border border-ink-600 bg-ink-800 px-1.5 py-0.5 font-mono text-[10px] text-mist-400">{p[col]}</span>
+      ))}
+    </div>
   );
 }
 
@@ -72,8 +57,8 @@ export default function SessionGate({ onBegin }: { onBegin: (d: Dialect) => void
   const cards = useMemo(
     () =>
       [
-        { id: "british" as Dialect, title: "British English", tag: "en-GB", sample: "organisation · analyse · colour" },
-        { id: "american" as Dialect, title: "American English", tag: "en-US", sample: "organization · analyze · color" },
+        { id: "british" as Dialect, title: "British English", tag: "en-GB" },
+        { id: "american" as Dialect, title: "American English", tag: "en-US" },
       ],
     [],
   );
@@ -95,16 +80,14 @@ export default function SessionGate({ onBegin }: { onBegin: (d: Dialect) => void
             grammar checks and rewrite behaviour for the whole session.
           </p>
 
-          <div className="paper-sheet mt-8 rounded-lg border border-ink-600 px-6 py-5 shadow-[0_24px_60px_-28px_rgba(0,0,0,0.85)]">
+          <div className="mt-8 rounded-lg border border-ink-600 bg-ink-850 px-6 py-5">
             <div className="mb-3 flex items-center justify-between">
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-paperink/50">Live specimen · {dialect === "british" ? "en-GB" : "en-US"}</span>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-mist-500">Variant words · {dialect === "british" ? "en-GB" : "en-US"}</span>
               <span className="led text-mint-500" />
             </div>
-            <div style={{ color: "var(--color-paperink)" }}>
-              <Specimen dialect={dialect} />
-            </div>
-            <p className="mt-3 border-t border-dashed border-paperink/20 pt-2.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-paperink/50">
-              6 variant words detected · both spellings are correct, only one is yours
+            <VariantChips dialect={dialect} />
+            <p className="mt-3 border-t border-dashed border-ink-700 pt-2.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-mist-600">
+              Both spellings are correct — only one is yours
             </p>
           </div>
         </div>
@@ -138,8 +121,7 @@ export default function SessionGate({ onBegin }: { onBegin: (d: Dialect) => void
                     </span>
                   </div>
                   <p className="mt-1 font-mono text-[11px] tracking-wide text-mist-500">
-                    <span className="mr-2 rounded-sm border border-ink-600 bg-ink-800 px-1.5 py-0.5 text-[9.5px] uppercase text-mist-400">{c.tag}</span>
-                    {c.sample}
+                    <span className="rounded-sm border border-ink-600 bg-ink-800 px-1.5 py-0.5 text-[9.5px] uppercase text-mist-400">{c.tag}</span>
                   </p>
                 </button>
               );

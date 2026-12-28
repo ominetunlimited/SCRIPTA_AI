@@ -109,26 +109,26 @@ export function rankSenses(word: string, sentence: string, wordOffset?: number):
   return ranked;
 }
 
-const BASE: Record<string, { def: string; example: string }> = {
-  paradigm: { def: "A typical pattern or model of something; a framework of assumptions.", example: "The study challenges the prevailing paradigm of detection." },
-  heuristic: { def: "A practical method that is not guaranteed to be optimal but is sufficient for reaching a goal.", example: "A simple heuristic flags sentences over forty words." },
-  stylometry: { def: "The statistical analysis of writing style, often used to compare authorship.", example: "Stylometry measures sentence rhythm and vocabulary habits." },
-  corpus: { def: "A structured collection of texts used for analysis.", example: "The phrase appears across the reference corpus." },
-  salient: { def: "Most noticeable or important.", example: "The salient point is that scores are estimates." },
-  mitigate: { def: "To make less severe or painful.", example: "Version history mitigates the risk of silent edits." },
-  exacerbate: { def: "To make a problem worse.", example: "Heavy-handed autocorrect can exacerbate writer anxiety." },
-  nuance: { def: "A subtle difference in meaning or expression.", example: "The engine preserves nuance rather than flattening it." },
-  pragmatic: { def: "Dealing with things sensibly and realistically.", example: "A pragmatic policy treats scores as one input among several." },
-  empirical: { def: "Based on observation or experience rather than theory.", example: "Empirical tests compare detector output against known authorship." },
-  ambiguous: { def: "Open to more than one interpretation.", example: "An ambiguous pronoun forces the reader to guess." },
-  concise: { def: "Giving information clearly in few words.", example: "Concise prose respects the reader's time." },
-  coherent: { def: "Logical and consistent.", example: "Each paragraph should advance one coherent idea." },
-  tentative: { def: "Not certain or fixed; provisional.", example: "The conclusion remains tentative pending replication." },
-  robust: { def: "Strong and healthy; able to withstand adverse conditions.", example: "A robust argument anticipates counterexamples." },
-  leverage: { def: "To use something to maximum advantage (often flagged as corporate filler).", example: "The platform uses local models rather than cloud calls." },
+const BASE: Record<string, { def: string }> = {
+  paradigm: { def: "A typical pattern or model of something; a framework of assumptions." },
+  heuristic: { def: "A practical method that is not guaranteed to be optimal but is sufficient for reaching a goal." },
+  stylometry: { def: "The statistical analysis of writing style, often used to compare authorship." },
+  corpus: { def: "A structured collection of texts used for analysis." },
+  salient: { def: "Most noticeable or important." },
+  mitigate: { def: "To make less severe or painful." },
+  exacerbate: { def: "To make a problem worse." },
+  nuance: { def: "A subtle difference in meaning or expression." },
+  pragmatic: { def: "Dealing with things sensibly and realistically." },
+  empirical: { def: "Based on observation or experience rather than theory." },
+  ambiguous: { def: "Open to more than one interpretation." },
+  concise: { def: "Giving information clearly in few words." },
+  coherent: { def: "Logical and consistent." },
+  tentative: { def: "Not certain or fixed; provisional." },
+  robust: { def: "Strong and healthy; able to withstand adverse conditions." },
+  leverage: { def: "To use something to maximum advantage (often flagged as corporate filler)." },
 };
 
-export function lookupLocal(word: string): { def: string; example: string } | null {
+export function lookupLocal(word: string): { def: string } | null {
   return BASE[word.toLowerCase()] ?? null;
 }
 

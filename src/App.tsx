@@ -5,7 +5,6 @@ import { analyze, withResearchScores, wordTokens } from "./lib/analysis";
 import { analyzeResearch } from "./lib/research";
 import { analyseLanguage } from "./lib/linguistics";
 import { loadAIConfig, saveAIConfig, type AIConfig } from "./lib/aiGateway";
-import { SAMPLE_DOC, SAMPLE_TITLE } from "./lib/data";
 import { ToastHost } from "./components/ui";
 import Shell from "./components/Shell";
 import Dashboard from "./components/Dashboard";
@@ -59,8 +58,8 @@ export default function App() {
     return [
       {
         id: "doc-initial",
-        title: stored ? stored.title : SAMPLE_TITLE,
-        body: stored ? stored.doc : SAMPLE_DOC,
+        title: stored ? stored.title : "Untitled document",
+        body: stored ? stored.doc : "",
         updatedAt: stored ? stored.at : Date.now(),
       },
     ];
@@ -68,8 +67,8 @@ export default function App() {
 
   const [documents, setDocuments] = useState<DocumentRecord[]>(initialDocs);
   const [activeDocId, setActiveDocId] = useState<string>(stored?.activeDocId || initialDocs[0].id);
-  const [doc, setDocState] = useState(stored ? stored.doc : SAMPLE_DOC);
-  const [title, setTitleState] = useState(stored ? stored.title : SAMPLE_TITLE);
+  const [doc, setDocState] = useState(stored ? stored.doc : "");
+  const [title, setTitleState] = useState(stored ? stored.title : "Untitled document");
   const defaultSettings: Settings = { threshold: 20, dialect: "british", showCI: true, writingMode: "general" };
   const [settings, setSettings] = useState<Settings>(
     stored ? Object.assign({}, defaultSettings, stored.settings) : defaultSettings,
@@ -269,7 +268,7 @@ export default function App() {
 
   useEffect(() => {
     const t = setTimeout(runScan, 700);
-    log("system", stored ? "Workspace restored from local storage (" + wordTokens(stored.doc).length + " words)" : "Session opened. Sample document loaded.");
+    log("system", stored ? "Workspace restored from local storage (" + wordTokens(stored.doc).length + " words)" : "Session opened with a blank document.");
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

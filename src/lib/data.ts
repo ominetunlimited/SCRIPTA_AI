@@ -1,43 +1,12 @@
 // ---------------------------------------------------------------------------
-// SCRIPTA data layer: sample document, seeded match corpus, dictionaries,
-// export builders.
+// SCRIPTA data layer: dictionaries, rewrite banks, export builders.
 // ---------------------------------------------------------------------------
 
-export const SAMPLE_TITLE = "Machine-Assisted Authorship: Integrity, Detection, and the Future of Academic Writing";
-
-export const SAMPLE_DOC = `Universities have spent the last three years reacting to a problem they could not name. When large language models became widely available in late 2022, institutions moved quickly to ban, restrict, or quietly tolerate tools that many staff members were already using themselves. The result, in most faculties, has been a patchwork of policies that students find confusing and lecturers find difficult to enforce (Okafor, 2024; Bello, 2023). This paper argues that the harder question is not whether machines can write, but what writing is for in an assessment context.
-
-Large language models generate text through probabilistic token prediction. These models are trained on extensive corpora of human writing. The generated output demonstrates consistent fluency. The output also exhibits uniform sentence rhythm. Such uniformity provides a measurable signal. Researchers have developed detectors based on perplexity. Researchers have also examined burstiness as an indicator. Furthermore, the results remain inconclusive. Moreover, false positives affect non-native speakers disproportionately. False negatives allow polished machine text to pass.
-
-It has been argued by several scholars that detection should not be relied upon as the primary mechanism of enforcement. In order to understand why, it is crucial that the limitations of statistical detection are first considered. Perplexity scores were found to be affected by discipline, register, and editing. In a study conducted by Adeyemi and Hart (2024), it was shown that post-editing reduced detector accuracy to near chance levels.
-
-The consequences of misclassification are not trivial. A student who is wrongly flagged may face disciplinary proceedings, and seperate appeals processes offer little comfort. Definately, the burden of proof should remain with the institution. There have been cases where the the evidence consisted solely of a detector score, with no draft history and no viva.
-
-I have read dozens of appeal letters this year, and a pattern keeps surfacing: the flagged passages are almost always the most formulaic ones, the literature-review paragraphs students stitched together at 2 a.m. That is not proof of anything except that formulaic writing looks like machine writing, because, frankly, it is. Examiners should be looking at process, drafts, and oral defences rather than a probability dial.
-
-Recent work has begun to treat authorship verification as a stylometric problem. Chen et al. (2023) report embedding-space separability of machine and human prose (arXiv:2304.11258), while Okafor (2024) analyses policy responses across 41 Nigerian universities (doi:10.1080/2331186X.2024.2311877). A preprint by Vaswani-Hart (2025) claims 96% detection accuracy, although the dataset has not been released (arXiv:2501.04392). Mensah (2023) examined high-stakes testing contexts in West Africa.
-
-None of this means institutions should abandon scrutiny. It means they should abandon theatre. A defensible integrity regime combines provenance (draft histories, version control), calibrated risk analysis with explicit uncertainty, and human judgement exercised by people who actually read. The tools will keep improving; the question of what we owe students when a machine says 'probably' will not answer itself.
-
-References
-
-Adeyemi, T., & Hart, L. (2024). Post-editing and the reliability of automated writing detectors. Journal of Academic Integrity Studies, 12(3), 45-67. doi:10.1080/2331186X.2024.2290114
-
-Chen, R., Osei, K., & Lindqvist, M. (2023). Embedding-space separability of human and machine prose. arXiv:2304.11258.
-
-Mensah, J. (2023). Automated detection in high-stakes assessment. Global Journal of Advanced Research Reviews, 8(2), 12-19.
-
-Okafor, C. N. (2024). Policy patchworks: machine writing rules in 41 Nigerian universities. Cogent Education, 11(1). doi:10.1080/2331186X.2024.2311877. ORCID 0000-0002-1825-0097
-
-Okafor, C. N. (2024). Policy patchworks: machine writing rules in 41 Nigerian universities. Cogent Education, 11(1).
-
-Osei, K. (2024).
-
-Turing, A., & Searle, J. (2022). Machine authorship and the Chinese Room revisited. Journal of Computational Philosophy, 4(1), 3-21. doi:10.9999/jcp.2022.00431`;
-
 // ---------------------------------------------------------------------------
-// Seeded similarity corpus. Quotes are matched against the live document, so
-// similarity recomputes as the user edits.
+// Similarity corpus. Quotes are matched against the live document, so
+// similarity recomputes as the user edits. The corpus is empty by default —
+// no example passages are bundled; live verification uses OpenAlex, CrossRef
+// and Wikipedia.
 // ---------------------------------------------------------------------------
 
 export type MatchType = "exact" | "near" | "semantic";
@@ -54,63 +23,7 @@ export interface CorpusMatch {
   provenance: "internet" | "crossref" | "openalex" | "institutional" | "local";
 }
 
-export const CORPUS: CorpusMatch[] = [
-  {
-    id: "m1",
-    type: "exact",
-    source: "CS301 lecture notes, University of Cape Town",
-    venue: "Institutional course repository",
-    year: 2024,
-    ref: "hdl.handle.net/10123/cs301-wk4",
-    quote: "Large language models generate text through probabilistic token prediction.",
-    overlap: 100,
-    provenance: "institutional",
-  },
-  {
-    id: "m2",
-    type: "near",
-    source: "\"AI detectors punish non-native writers\"",
-    venue: "The Conversation",
-    year: 2024,
-    ref: "theconversation.com/218834",
-    quote: "False positives affect non-native speakers disproportionately.",
-    overlap: 87,
-    provenance: "internet",
-  },
-  {
-    id: "m3",
-    type: "semantic",
-    source: "Embedding-space separability of human and machine prose",
-    venue: "arXiv:2304.11258",
-    year: 2023,
-    ref: "arxiv.org/abs/2304.11258",
-    quote: "Recent work has begun to treat authorship verification as a stylometric problem.",
-    overlap: 61,
-    provenance: "openalex",
-  },
-  {
-    id: "m4",
-    type: "near",
-    source: "Author's prior submission, EDU-701 coursework",
-    venue: "Institutional repository (self-plagiarism check)",
-    year: 2023,
-    ref: "repo.university.edu/edu701/0117",
-    quote: "Examiners should be looking at process, drafts, and oral defences rather than a probability dial.",
-    overlap: 79,
-    provenance: "institutional",
-  },
-  {
-    id: "m5",
-    type: "exact",
-    source: "\"Provenance, not verdicts\"",
-    venue: "edtechweekly.net",
-    year: 2025,
-    ref: "edtechweekly.net/provenance-not-verdicts",
-    quote: "A defensible integrity regime combines provenance",
-    overlap: 100,
-    provenance: "internet",
-  },
-];
+export const CORPUS: CorpusMatch[] = [];
 
 export const INDEX_COVERAGE = [
   { label: "Web pages (common crawl mirror)", value: "4.2B", online: true },

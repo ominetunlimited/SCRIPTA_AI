@@ -375,6 +375,18 @@ function computeRisk(text: string, s: {
   overusedCount: number; aiTellCount: number; uniformShare: number;
 }): RiskResult {
   const { cv, ttr, words } = s;
+  // Not enough text to profile: return a neutral, inconclusive reading rather
+  // than a misleading score (an empty document used to read 79% "AI").
+  if (words < 40) {
+    return {
+      probability: 50, lo: 4, hi: 99, confidence: 40, band: "guarded", bandLabel: "Insufficient text",
+      verdict: "Not enough text to profile yet. Write at least a few paragraphs so the indicators have something to measure.",
+      fingerprint: "Insufficient text", humanEditing: "Low", sentenceDiversity: "Insufficient text",
+      vocabVariation: "Insufficient text", perplexityLabel: "Insufficient text", burstinessLabel: "Insufficient text",
+      falsePositiveNote: "No statistical profile is shown for documents under 40 words — any score would be noise.",
+      indicators: [],
+    };
+  }
   const burstiness = clamp((cv / 0.62) * 100, 0, 100);
 
   // Punctuation variety as a human signal

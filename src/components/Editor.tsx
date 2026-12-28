@@ -694,7 +694,7 @@ export default function Editor({ app }: { app: AppCtx }) {
               <p className="font-display text-[15px] font-bold text-mist-100">“{pop.word}”</p>
               <button className="rounded p-1 text-mist-500 hover:text-mist-200" onClick={() => setPop(null)}><IcX size={14} /></button>
             </div>
-            {def && <p className="mt-1 text-[12px] text-mist-300">{def.def} <span className="text-mist-500">e.g. {def.example}</span></p>}
+            {def && <p className="mt-1 text-[12px] text-mist-300">{def.def}</p>}
             {senses && senses.length > 0 && (
               <div className="mt-2 space-y-1">
                 <p className="overline-label">Senses · ranked for this sentence</p>

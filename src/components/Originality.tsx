@@ -214,6 +214,11 @@ export default function Originality({ app }: { app: AppCtx }) {
           <div className="panel">
             <PanelHead title="Local reference corpus (real-time keystroke check)" right={<span className="chip">{sim.active.length} live · {visible.length} shown</span>} />
             <ul className="space-y-2.5 p-3.5">
+              {visible.length === 0 && (
+                <li className="rounded-md border border-ink-700 bg-ink-850 px-4 py-8 text-center text-[12px] text-mist-500">
+                  No bundled reference passages. Run “Verify real works (Live)” to check your text against OpenAlex, CrossRef and Wikipedia.
+                </li>
+              )}
               {visible.map((m) => {
                 const live = sim.active.includes(m.id);
                 const offlineBlocked = !app.online && m.provenance !== "institutional" && m.provenance !== "local";

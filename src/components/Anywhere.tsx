@@ -9,17 +9,17 @@ import { PanelHead, IcGlobe, IcCheck, IcCopy, IcZap, IcRadar, IcBook, IcShield, 
 
 type Action = "check" | "rewrite" | "originality" | "cite";
 
-const SURFACES: { id: string; label: string; sample: string }[] = [
-  { id: "word", label: "Word add-in", sample: "The results clearly shows that the approach is very unique and it leverages a multifaceted framework in order to improve the outcomes significantly." },
-  { id: "gdocs", label: "Google Docs", sample: "Our platform analyse user behaviour and utilise colour-coded dashboards. The data was collected over three month's with the organisation's permission." },
-  { id: "ext", label: "Browser extension", sample: "Email reply draft: Thanks for reaching out! I wanted to quickly circle back regarding the proposal we discussed, there are a few items I think we should definitely leverage going forward." },
-  { id: "wps", label: "WPS Office", sample: "The committee have decided that the programme of work will commence in the first quarter, behaviour of the markets notwithstanding." },
-  { id: "overleaf", label: "Overleaf / LaTeX", sample: "Furthermore, it is worth noting that the proposed methodology demonstrates consistent fluency across all benchmark datasets in order to validate the hypothesis." },
-  { id: "clip", label: "Clipboard", sample: "Detection should not be relied upon, it has been argued by several scholars. The limitations of statistical detection are crucial to understand." },
+const SURFACES: { id: string; label: string }[] = [
+  { id: "word", label: "Word add-in" },
+  { id: "gdocs", label: "Google Docs" },
+  { id: "ext", label: "Browser extension" },
+  { id: "wps", label: "WPS Office" },
+  { id: "overleaf", label: "Overleaf / LaTeX" },
+  { id: "clip", label: "Clipboard" },
 ];
 
 export default function Anywhere({ app }: { app: AppCtx }) {
-  const [text, setText] = useState(SURFACES[0].sample);
+  const [text, setText] = useState("");
   const [surface, setSurface] = useState("word");
   const [mode, setMode] = useState<RewriteMode>("natural");
   const [busy, setBusy] = useState<Action | null>(null);
@@ -228,10 +228,10 @@ export default function Anywhere({ app }: { app: AppCtx }) {
         <div className="flex flex-wrap gap-1.5 p-3">
           {SURFACES.map((s) => (
             <button key={s.id}
-              onClick={() => { setSurface(s.id); setText(s.sample); setResult(null); app.log("user", "Anywhere capture from " + s.label); }}
+              onClick={() => { setSurface(s.id); setResult(null); app.log("user", "Anywhere capture from " + s.label); }}
               className={"rounded-md border px-3 py-2 text-[12px] transition-all duration-150 " +
                 (surface === s.id
-                  ? "border-cyan-500/60 bg-cyan-900/50 text-cyan-300 shadow-[0_0_16px_-8px_rgba(66,184,214,0.9)]"
+                  ? "border-cyan-500/60 bg-cyan-900/50 text-cyan-300"
                   : "border-ink-600 bg-ink-800/50 text-mist-400 hover:border-ink-500 hover:text-mist-200")}>
               <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: surface === s.id ? "#7ab8c8" : "#3a4a52" }} />
               {s.label}

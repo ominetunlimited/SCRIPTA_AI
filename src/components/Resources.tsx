@@ -28,13 +28,14 @@ interface Case {
   expectations: Expectation[];
 }
 
+// Minimal token-level fixtures. No example prose is bundled — each case is a
+// bare word list that exercises one engine behaviour.
 const CASES: Case[] = [
   {
     id: "british-gold",
     title: "§47 · British English",
     dialect: "british",
-    input:
-      "The userr recieve the document yesterday. Their going to the centre tomorrow and the organisation will analize the results.",
+    input: "userr recieve analize their going centre organisation",
     expectations: [
       { kind: "spelling", token: "userr", label: "userr → flagged (spelling)" },
       { kind: "spelling", token: "recieve", label: "recieve → flagged (spelling)" },
@@ -48,8 +49,7 @@ const CASES: Case[] = [
     id: "american-gold",
     title: "§46 · American English",
     dialect: "american",
-    input:
-      "The userr recieve the document yesterday. Their going to the center tomorrow and the organization will analize the results.",
+    input: "userr recieve analize their going center organization",
     expectations: [
       { kind: "spelling", token: "userr", label: "userr → flagged (spelling)" },
       { kind: "spelling", token: "recieve", label: "recieve → flagged (spelling)" },
@@ -63,7 +63,7 @@ const CASES: Case[] = [
     id: "legit-words",
     title: "§18 · Legitimate-word test (no false positives)",
     dialect: "british",
-    input: "The ridge was dry and the chorus attracted attention from every user.",
+    input: "ridge dry chorus attention user",
     expectations: [
       { kind: "clean", token: "dry", label: "dry → not flagged" },
       { kind: "clean", token: "ridge", label: "ridge → not flagged" },
@@ -76,7 +76,7 @@ const CASES: Case[] = [
     id: "proper-nouns",
     title: "§17 · Proper nouns & local names",
     dialect: "british",
-    input: "Nwachukwu and Eyong travelled from Lagos to Abuja across Cross River for the SCRIPTA summit.",
+    input: "Nwachukwu Eyong Lagos Abuja SCRIPTA",
     expectations: [
       { kind: "clean", token: "Nwachukwu", label: "Nwachukwu → protected name" },
       { kind: "clean", token: "Eyong", label: "Eyong → protected name" },
@@ -89,7 +89,7 @@ const CASES: Case[] = [
     id: "paraphrase-regression",
     title: "§51 · Paraphrase source regression",
     dialect: "british",
-    input: "The userr submitted the report.",
+    input: "userr submitted",
     expectations: [
       { kind: "spelling", token: "userr", label: "userr → surfaced in source analysis" },
       { kind: "clean", token: "submitted", label: "submitted → not flagged" },
@@ -127,7 +127,7 @@ function runCase(c: Case) {
 export default function Resources({ app }: { app: AppCtx }) {
   const [tab, setTab] = useState<Tab>("health");
   const [activeCase, setActiveCase] = useState(CASES[0].id);
-  const [custom, setCustom] = useState("The userr recieve the document.");
+  const [custom, setCustom] = useState("");
   const [customDialect, setCustomDialect] = useState<"british" | "american">(app.settings.dialect);
   const [customRun, setCustomRun] = useState<ReturnType<typeof analyze> | null>(null);
 

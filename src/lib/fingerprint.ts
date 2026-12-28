@@ -108,27 +108,27 @@ export function compareWith(docVector: Fingerprint, p: Profile): { pct: number; 
 export const SEED_PROFILES: Profile[] = [
   {
     id: "academic", label: "Academic", description: "Longer sentences, hedged claims, low contraction use.",
-    samples: 42, builtFrom: "sample corpus", custom: false,
+    samples: 42, builtFrom: "reference vector", custom: false,
     vector: { avgLen: 24, cv: 0.46, ttr: 0.41, commaRate: 8.6, semicolonRate: 0.55, contractionRate: 0.08, passiveRate: 0.21, paraLen: 96, transitionRate: 0.34 },
   },
   {
     id: "fiction", label: "Fiction", description: "Short rhythmic sentences, dialogue texture, high variation.",
-    samples: 27, builtFrom: "sample corpus", custom: false,
+    samples: 27, builtFrom: "reference vector", custom: false,
     vector: { avgLen: 13.5, cv: 0.74, ttr: 0.47, commaRate: 7.8, semicolonRate: 0.12, contractionRate: 2.4, passiveRate: 0.05, paraLen: 58, transitionRate: 0.16 },
   },
   {
     id: "journalism", label: "Journalism", description: "Compact leads, active voice, attribution patterns.",
-    samples: 35, builtFrom: "sample corpus", custom: false,
+    samples: 35, builtFrom: "reference vector", custom: false,
     vector: { avgLen: 17.5, cv: 0.55, ttr: 0.44, commaRate: 7.1, semicolonRate: 0.2, contractionRate: 0.9, passiveRate: 0.1, paraLen: 44, transitionRate: 0.22 },
   },
   {
     id: "professional", label: "Professional", description: "Mid-length sentences, direct verbs, moderate formality.",
-    samples: 31, builtFrom: "sample corpus", custom: false,
+    samples: 31, builtFrom: "reference vector", custom: false,
     vector: { avgLen: 19.5, cv: 0.5, ttr: 0.4, commaRate: 6.9, semicolonRate: 0.3, contractionRate: 0.5, passiveRate: 0.13, paraLen: 66, transitionRate: 0.27 },
   },
   {
     id: "personal", label: "Personal", description: "Conversational rhythm, contractions, first-person voice.",
-    samples: 18, builtFrom: "sample corpus", custom: false,
+    samples: 18, builtFrom: "reference vector", custom: false,
     vector: { avgLen: 15, cv: 0.66, ttr: 0.46, commaRate: 8.1, semicolonRate: 0.08, contractionRate: 2.9, passiveRate: 0.04, paraLen: 52, transitionRate: 0.19 },
   },
 ];

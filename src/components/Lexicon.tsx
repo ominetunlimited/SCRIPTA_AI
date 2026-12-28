@@ -6,11 +6,11 @@ import { GB_TO_US, US_TO_GB, SYN_FORMAL, SYN_PLAIN } from "../lib/data";
 import { lookupLiveDictionary, type LiveLexiconResult } from "../lib/liveResearch";
 import { PanelHead, IcSearch, IcBook, IcCheck, IcCopy, IcZap, IcX, IcPlus } from "./ui";
 
-const QUICK_WORDS = ["paradigm", "heuristic", "stylometry", "bank", "mitigate", "salient", "nuance", "empirical", "analyse", "colour", "recieve", "seperate"];
+const QUICK_WORDS: string[] = [];
 
 export default function Lexicon({ app }: { app: AppCtx }) {
-  const [query, setQuery] = useState("paradigm");
-  const [context, setContext] = useState("The study challenges the prevailing paradigm of automated detection.");
+  const [query, setQuery] = useState("");
+  const [context, setContext] = useState("");
   const [live, setLive] = useState<LiveLexiconResult | null>(null);
   const [loadingLive, setLoadingLive] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
@@ -152,16 +152,20 @@ export default function Lexicon({ app }: { app: AppCtx }) {
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[9.5px] uppercase tracking-wider text-mist-500 mr-1">Try:</span>
-            {QUICK_WORDS.map((w) => (
-              <button
-                key={w}
-                onClick={() => { setQuery(w); setLive(null); setLiveError(null); }}
-                className={"rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors " + (lower === w ? "border-mint-500/60 bg-mint-900/50 text-mint-300" : "border-ink-600 bg-ink-800/50 text-mist-400 hover:border-ink-500 hover:text-mist-100")}
-              >
-                {w}
-              </button>
-            ))}
+            {QUICK_WORDS.length > 0 && (
+              <>
+                <span className="font-mono text-[9.5px] uppercase tracking-wider text-mist-500 mr-1">Try:</span>
+                {QUICK_WORDS.map((w) => (
+                  <button
+                    key={w}
+                    onClick={() => { setQuery(w); setLive(null); setLiveError(null); }}
+                    className={"rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors " + (lower === w ? "border-mint-500/60 bg-mint-900/50 text-mint-300" : "border-ink-600 bg-ink-800/50 text-mist-400 hover:border-ink-500 hover:text-mist-100")}
+                  >
+                    {w}
+                  </button>
+                ))}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -214,9 +218,6 @@ export default function Lexicon({ app }: { app: AppCtx }) {
                 <div className="paper-sheet rounded-lg border border-ink-600 p-4 text-paperink">
                   <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-paperink/55">Local academic lexicon</p>
                   <p className="mt-1 font-serif text-[16px] leading-relaxed">{localDef.def}</p>
-                  <p className="mt-2 border-t border-dashed border-paperink/20 pt-2 font-serif text-[13.5px] italic text-paperink/80">
-                    “{localDef.example}”
-                  </p>
                 </div>
               )}
 
@@ -233,7 +234,6 @@ export default function Lexicon({ app }: { app: AppCtx }) {
                         {m.definitions.map((d, j) => (
                           <li key={j}>
                             {d.definition}
-                            {d.example && <p className="mt-0.5 font-serif text-[12px] italic text-mist-400">“{d.example}”</p>}
                           </li>
                         ))}
                       </ol>
