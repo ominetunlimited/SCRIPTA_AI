@@ -353,12 +353,12 @@ export interface StructuredRewrite {
 }
 
 export const CHANGE_META: Record<Exclude<ChangeType, "none">, { label: string; color: string; chip: string; desc: string }> = {
-  wording: { label: "Minor wording", color: "#34c986", chip: "W", desc: "Small phrasing polish; meaning untouched." },
-  vocabulary: { label: "Vocabulary replacement", color: "#e5c65c", chip: "V", desc: "Words swapped for near-synonyms; sense preserved." },
-  structure: { label: "Sentence restructured", color: "#42b8d6", chip: "S", desc: "Same material, different order or construction." },
-  expansion: { label: "Expansion", color: "#a78bda", chip: "E", desc: "Meaning-preserving elaboration added." },
-  compression: { label: "Compression", color: "#e5934c", chip: "C", desc: "Meaning-preserving tightening; material removed." },
-  risk: { label: "Semantic risk", color: "#e36250", chip: "R", desc: "Protected material may have moved. Review carefully." },
+  wording: { label: "Minor wording", color: "#55b388", chip: "W", desc: "Small phrasing polish; meaning untouched." },
+  vocabulary: { label: "Vocabulary replacement", color: "#c7ae5e", chip: "V", desc: "Words swapped for near-synonyms; sense preserved." },
+  structure: { label: "Sentence restructured", color: "#7ab8c8", chip: "S", desc: "Same material, different order or construction." },
+  expansion: { label: "Expansion", color: "#a58fc4", chip: "E", desc: "Meaning-preserving elaboration added." },
+  compression: { label: "Compression", color: "#c98f5a", chip: "C", desc: "Meaning-preserving tightening; material removed." },
+  risk: { label: "Semantic risk", color: "#c45a4e", chip: "R", desc: "Protected material may have moved. Review carefully." },
 };
 
 // --- masking: protected material is swapped for inert tokens before the ---

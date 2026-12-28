@@ -27,7 +27,7 @@ function Specimen({ dialect }: { dialect: Dialect }) {
           <mark
             key={i}
             className="mx-0.5 rounded-sm bg-mint-900/70 px-1 py-0.5 font-medium text-mint-300 transition-colors duration-300"
-            style={{ textDecoration: "underline", textDecorationStyle: "wavy", textDecorationColor: "rgba(52,201,134,0.5)", textUnderlineOffset: 4 }}
+            style={{ textDecoration: "underline", textDecorationStyle: "wavy", textDecorationColor: "rgba(85, 179, 136, 0.45)", textUnderlineOffset: 4 }}
           >
             {PAIRS[part][col]}
           </mark>
@@ -42,7 +42,7 @@ function ProofRing() {
   return (
     <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 opacity-40">
       <svg viewBox="0 0 200 200" className="h-full w-full" style={{ animation: "spin-slow 40s linear infinite" }}>
-        <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(52,201,134,0.28)" strokeWidth="1" strokeDasharray="4 9" style={{ animation: "ring-dash 12s linear infinite" }} />
+        <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(85, 179, 136, 0.45)" strokeWidth="1" strokeDasharray="4 9" style={{ animation: "ring-dash 12s linear infinite" }} />
         <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(66,184,214,0.22)" strokeWidth="1" strokeDasharray="2 7" />
         <circle cx="100" cy="100" r="40" fill="none" stroke="rgba(229,166,60,0.18)" strokeWidth="1" strokeDasharray="3 8" />
       </svg>
@@ -122,7 +122,7 @@ export default function SessionGate({ onBegin }: { onBegin: (d: Dialect) => void
                   className={
                     "group w-full rounded-lg border p-5 text-left transition-all duration-200 " +
                     (active
-                      ? "border-mint-500/70 bg-mint-900/40 shadow-[0_0_32px_-10px_rgba(52,201,134,0.55)]"
+                      ? "border-mint-500/70 bg-mint-900/40"
                       : "border-ink-600 bg-ink-850/70 hover:border-ink-500 hover:bg-ink-800/70")
                   }
                 >

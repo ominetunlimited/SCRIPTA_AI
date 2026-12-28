@@ -47,16 +47,16 @@ export interface EditorVoicePreset {
 
 // One-click voice presets right inside the Editor toolbar!
 export const EDITOR_VOICE_PRESETS: EditorVoicePreset[] = [
-  { id: "human", label: "Human", mode: "natural", hint: "Varied cadence, natural contractions, zero robotic stiffness", tone: "#34c986" },
-  { id: "smooth", label: "Smooth", mode: "standard", hint: "Fluid transitions, trimmed filler, crisp readability", tone: "#6cd0e8" },
-  { id: "literary", label: "Literary", mode: "literary", hint: "Cadence, texture, stronger verbs, joined rhythm", tone: "#a78bda" },
-  { id: "technical", label: "Technical", mode: "technical", hint: "Precise terminology, expanded forms, analytical clarity", tone: "#42b8d6" },
-  { id: "official", label: "Official", mode: "legal", hint: "Formal, authoritative, unambiguous institutional register", tone: "#e5a63c" },
-  { id: "academic", label: "Academic", mode: "academic", hint: "Scholarly lexicon, hedged claims, formal connectors", tone: "#57de9f" },
-  { id: "journalistic", label: "Journalistic", mode: "journalistic", hint: "Punchy leads, active verbs, tight newsroom pacing", tone: "#e5934c" },
-  { id: "lyrical", label: "Lyrical", mode: "lyrical", hint: "Warm sensory vocabulary, musical flow", tone: "#f5826c" },
-  { id: "concise", label: "Concise", mode: "concise", hint: "Cut every redundant word without losing meaning", tone: "#8fedc0" },
-  { id: "nigerian", label: "Nigerian Acad.", mode: "nigerian", hint: "British academic base with respectful formal connectors", tone: "#f6be5c" },
+  { id: "human", label: "Human", mode: "natural", hint: "Varied cadence, natural contractions, zero robotic stiffness", tone: "#55b388" },
+  { id: "smooth", label: "Smooth", mode: "standard", hint: "Fluid transitions, trimmed filler, crisp readability", tone: "#7ab8c8" },
+  { id: "literary", label: "Literary", mode: "literary", hint: "Cadence, texture, stronger verbs, joined rhythm", tone: "#a58fc4" },
+  { id: "technical", label: "Technical", mode: "technical", hint: "Precise terminology, expanded forms, analytical clarity", tone: "#7ab8c8" },
+  { id: "official", label: "Official", mode: "legal", hint: "Formal, authoritative, unambiguous institutional register", tone: "#b08a4a" },
+  { id: "academic", label: "Academic", mode: "academic", hint: "Scholarly lexicon, hedged claims, formal connectors", tone: "#79c9a1" },
+  { id: "journalistic", label: "Journalistic", mode: "journalistic", hint: "Punchy leads, active verbs, tight newsroom pacing", tone: "#c98f5a" },
+  { id: "lyrical", label: "Lyrical", mode: "lyrical", hint: "Warm sensory vocabulary, musical flow", tone: "#d28578" },
+  { id: "concise", label: "Concise", mode: "concise", hint: "Cut every redundant word without losing meaning", tone: "#a3d9bd" },
+  { id: "nigerian", label: "Nigerian Acad.", mode: "nigerian", hint: "British academic base with respectful formal connectors", tone: "#c9a45c" },
 ];
 
 const LEX = {

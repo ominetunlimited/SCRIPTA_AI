@@ -226,7 +226,7 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
             {MODES.map((m) => (
               <button key={m.id} onClick={() => { app.setSettings({ ...app.settings, writingMode: m.id }); app.log("user", "Writing mode: " + m.label); }}
                 className={"rounded px-2 py-1 font-mono text-[9.5px] uppercase tracking-wider transition-all " +
-                  (app.settings.writingMode === m.id ? "bg-mint-900 text-mint-300 shadow-[inset_0_0_0_1px_rgba(52,201,134,0.4)]" : "text-mist-500 hover:text-mist-200")}>
+                  (app.settings.writingMode === m.id ? "bg-mint-900 text-mint-300 shadow-[inset_0_0_0_1px_rgba(85, 179, 136, 0.45)]" : "text-mist-500 hover:text-mist-200")}>
                 {m.label}
               </button>
             ))}
@@ -241,7 +241,7 @@ export default function Shell({ app, children }: { app: AppCtx; children: React.
             </span>
             <span className="chip tabular-nums"><IcFile size={11} />{analysis.words} words</span>
             <span className="chip tabular-nums"><IcClock size={11} />{analysis.readingTimeMin}m</span>
-            <span className="chip tabular-nums" style={{ color: analysis.risk.probability < 30 ? "#8fedc0" : "#f6be5c" }}>
+            <span className="chip tabular-nums" style={{ color: analysis.risk.probability < 30 ? "#a3d9bd" : "#c9a45c" }}>
               risk {analysis.risk.probability}%
             </span>
           </div>
@@ -388,7 +388,7 @@ function SettingsDrawer({ app }: { app: AppCtx }) {
                 <p className="text-[12.5px] text-mist-200">Show uncertainty ranges</p>
                 <p className="text-[10.5px] text-mist-500">Confidence intervals on the AI-risk panel</p>
               </div>
-              <input type="checkbox" checked={s.showCI} onChange={(e) => app.setSettings({ ...s, showCI: e.target.checked })} className="h-4 w-4 accent-[#34c986]" />
+              <input type="checkbox" checked={s.showCI} onChange={(e) => app.setSettings({ ...s, showCI: e.target.checked })} className="h-4 w-4 accent-[#55b388]" />
             </label>
           </section>
 

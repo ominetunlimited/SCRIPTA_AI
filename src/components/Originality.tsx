@@ -102,12 +102,12 @@ export default function Originality({ app }: { app: AppCtx }) {
           <div className="panel">
             <PanelHead icon={<IcRadar size={14} />} title="Similarity index" />
             <div className="flex flex-col items-center p-5">
-              <Gauge value={Math.min(100, headlineScore * 4)} size={132} stroke={10} color={over ? "#e36250" : headlineScore > threshold * 0.6 ? "#e5a63c" : "#42b8d6"} glow>
+              <Gauge value={Math.min(100, headlineScore * 4)} size={132} stroke={10} color={over ? "#c45a4e" : headlineScore > threshold * 0.6 ? "#b08a4a" : "#7ab8c8"}>
                 <span className="font-display text-[30px] font-bold tabular-nums text-mist-100">{headlineScore}%</span>
                 <span className="font-mono text-[8.5px] uppercase tracking-wider text-mist-500">{report ? "live + local" : "weighted"}</span>
               </Gauge>
               <div className="mt-4 w-full space-y-2.5">
-                {([["Exact", sim.byType.exact, "#42b8d6"], ["Near", sim.byType.near, "#6cd0e8"], ["Semantic", sim.byType.semantic, "#a5e6f4"]] as const).map(([k, v, c]) => (
+                {([["Exact", sim.byType.exact, "#7ab8c8"], ["Near", sim.byType.near, "#7ab8c8"], ["Semantic", sim.byType.semantic, "#a9d3de"]] as const).map(([k, v, c]) => (
                   <div key={k}>
                     <div className="mb-1 flex justify-between text-[10.5px] text-mist-400">
                       <span>{k} match (local)</span><span className="font-mono tabular-nums">{v} tokens</span>

@@ -137,7 +137,7 @@ export default function Sentences({ app }: { app: AppCtx }) {
             {buckets.map((v, i) => (
               <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
                 <span className="font-mono text-[10px] text-mist-400">{v}</span>
-                <div className="w-full rounded-t-sm bg-gradient-to-t from-mint-700/60 to-mint-400/70 transition-all duration-500" style={{ height: Math.max(4, (v / maxBucket) * 84) + "px" }} />
+                <div className="w-full rounded-t-sm bg-mint-600/70 transition-all duration-500" style={{ height: Math.max(4, (v / maxBucket) * 84) + "px" }} />
                 <span className="font-mono text-[8.5px] uppercase text-mist-600">{["≤10", "11–20", "21–30", "31–40", "41+"][i]}</span>
               </div>
             ))}

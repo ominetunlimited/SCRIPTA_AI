@@ -7,7 +7,7 @@ import { PROPER_NOUNS } from "../lib/dictionary";
 import { useCountUp, PanelHead, IcZap, IcShuffle, IcCheck, IcX, IcGlobe, IcLayers } from "./ui";
 
 // Animated vertical connector between pipeline stages.
-function Flow({ active, tone = "#34c986" }: { active: boolean; tone?: string }) {
+function Flow({ active, tone = "#55b388" }: { active: boolean; tone?: string }) {
   return (
     <div className="relative mx-auto h-7 w-px">
       <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-ink-600" />
@@ -65,11 +65,11 @@ export default function LanguageCore({ app }: { app: AppCtx }) {
   const sections = 1 + (app.doc.split(/\n/).filter((l) => /^[A-Z][^.!?]{2,50}$/.test(l.trim())).length);
 
   const engines = [
-    { key: "spelling", label: "Spelling", tone: "#e36250", n: cat(app, ["spelling"]), hint: "dictionary · morphology · context" },
-    { key: "grammar", label: "Grammar", tone: "#f5826c", n: cat(app, ["grammar", "punctuation"]), hint: "agreement · tense · articles" },
-    { key: "syntax", label: "Syntax", tone: "#6cd0e8", n: cat(app, ["syntax", "sentence-structure"]), hint: "clauses · boundaries · depth" },
-    { key: "usage", label: "Usage", tone: "#e5934c", n: cat(app, ["word-usage", "clarity", "ambiguity"]), hint: "word sense · collocation" },
-    { key: "organisation", label: "Organisation", tone: "#a78bda", n: cat(app, ["paragraph-structure", "transition", "repetition", "redundancy"]), hint: "paragraph · section · flow" },
+    { key: "spelling", label: "Spelling", tone: "#c45a4e", n: cat(app, ["spelling"]), hint: "dictionary · morphology · context" },
+    { key: "grammar", label: "Grammar", tone: "#d28578", n: cat(app, ["grammar", "punctuation"]), hint: "agreement · tense · articles" },
+    { key: "syntax", label: "Syntax", tone: "#7ab8c8", n: cat(app, ["syntax", "sentence-structure"]), hint: "clauses · boundaries · depth" },
+    { key: "usage", label: "Usage", tone: "#c98f5a", n: cat(app, ["word-usage", "clarity", "ambiguity"]), hint: "word sense · collocation" },
+    { key: "organisation", label: "Organisation", tone: "#a58fc4", n: cat(app, ["paragraph-structure", "transition", "repetition", "redundancy"]), hint: "paragraph · section · flow" },
   ];
   const intelTotal = engines.reduce((s, e) => s + e.n, 0);
 
@@ -162,10 +162,10 @@ export default function LanguageCore({ app }: { app: AppCtx }) {
       <div className="panel">
         <PanelHead icon={<IcZap size={14} />} title="Resolver → Document parser" right={<span className="chip">{running ? "pipeline active" : "pipeline idle"}</span>} />
         <div className="p-5">
-          <div className="mx-auto max-w-[300px]"><Node title="Language Resolver" tone="#34c986" wide sub={<>resolving against <span className="text-mint-300">{dialect}</span> + user dictionary</>} /></div>
+          <div className="mx-auto max-w-[300px]"><Node title="Language Resolver" tone="#55b388" wide sub={<>resolving against <span className="text-mint-300">{dialect}</span> + user dictionary</>} /></div>
           <Flow active={running || true} />
-          <div className="mx-auto max-w-[300px]"><Node title="Document Parser" tone="#42b8d6" wide sub="character → token → structure" /></div>
-          <Flow active={running || true} tone="#42b8d6" />
+          <div className="mx-auto max-w-[300px]"><Node title="Document Parser" tone="#7ab8c8" wide sub="character → token → structure" /></div>
+          <Flow active={running || true} tone="#7ab8c8" />
 
           <div className="mx-auto mt-1 max-w-[560px] space-y-1.5">
             {hierarchy.map((h, i) => {
@@ -174,7 +174,7 @@ export default function LanguageCore({ app }: { app: AppCtx }) {
                 <div key={h.label} className="flex items-center gap-3">
                   <div
                     className="flex items-center justify-between rounded-md border border-ink-600 bg-ink-800/70 px-3 py-1.5 transition-all duration-300"
-                    style={{ width: `${frac * 100}%`, margin: "0 auto", borderColor: i === hierarchy.length - 1 ? "#34c98666" : undefined }}
+                    style={{ width: `${frac * 100}%`, margin: "0 auto", borderColor: i === hierarchy.length - 1 ? "#55b38866" : undefined }}
                   >
                     <span className="font-display text-[11.5px] font-semibold text-mist-200">{h.label}</span>
                     <span className="font-mono text-[10.5px] text-mist-400">{h.est ? "≈ " : ""}<CountUp n={h.n} /></span>
@@ -210,17 +210,17 @@ export default function LanguageCore({ app }: { app: AppCtx }) {
       <div className="panel">
         <PanelHead icon={<IcShuffle size={14} />} title="Transformation → Validation → Re-scan" />
         <div className="flex flex-col items-stretch gap-0 p-5 md:flex-row md:items-center md:justify-center md:gap-0">
-          <div className="flex-1"><Node wide tone="#e5a63c" title="Transformation" badge="voices" onClick={() => app.nav("paraphrase")} sub="paraphrase · rewrite · voice engine" /></div>
-          <div className="mx-auto rotate-90 md:rotate-0 md:px-2"><Flow active={running || true} tone="#e5a63c" /></div>
+          <div className="flex-1"><Node wide tone="#b08a4a" title="Transformation" badge="voices" onClick={() => app.nav("paraphrase")} sub="paraphrase · rewrite · voice engine" /></div>
+          <div className="mx-auto rotate-90 md:rotate-0 md:px-2"><Flow active={running || true} tone="#b08a4a" /></div>
           <div className="flex-1">
             <Node
-              wide tone="#42b8d6" title="Validation Engine"
+              wide tone="#7ab8c8" title="Validation Engine"
               badge={errors === 0 ? "pass" : errors + " open"}
               sub={errors === 0 ? "spell · grammar · syntax · meaning all clear" : `${errors} error${errors === 1 ? "" : "s"} still open in the document`}
             />
           </div>
-          <div className="mx-auto rotate-90 md:rotate-0 md:px-2"><Flow active={running || true} tone="#42b8d6" /></div>
-          <div className="flex-1"><Node wide tone="#34c986" title="Re-scan" badge={ENGINE_NAMES.length + " passes"} onClick={app.runScan} sub="invalidate stale analysis · recompute" /></div>
+          <div className="mx-auto rotate-90 md:rotate-0 md:px-2"><Flow active={running || true} tone="#7ab8c8" /></div>
+          <div className="flex-1"><Node wide tone="#55b388" title="Re-scan" badge={ENGINE_NAMES.length + " passes"} onClick={app.runScan} sub="invalidate stale analysis · recompute" /></div>
         </div>
         <p className="border-t border-ink-700/70 px-4 py-2.5 text-[10.5px] leading-relaxed text-mist-600">
           The AI never marks its own homework: generated text passes back through the deterministic spelling, grammar, syntax and meaning engines before it is presented, and every accepted change triggers a re-scan of the affected region.

@@ -50,7 +50,7 @@ export default function Anywhere({ app }: { app: AppCtx }) {
                 <span className="chip">{a.words} words</span>
                 <span className="chip">{a.issues.length} findings</span>
                 <span className="chip">{app.settings.dialect === "british" ? "en-GB" : "en-US"}</span>
-                <span className="chip" style={{ color: a.risk.probability < 30 ? "#8fedc0" : "#f6be5c" }}>AI risk {a.risk.probability}%</span>
+                <span className="chip" style={{ color: a.risk.probability < 30 ? "#a3d9bd" : "#c9a45c" }}>AI risk {a.risk.probability}%</span>
                 <span className="chip">Flesch {a.flesch.toFixed(0)}</span>
               </div>
               {top.length === 0
@@ -100,7 +100,7 @@ export default function Anywhere({ app }: { app: AppCtx }) {
           rendered: (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-2">
-                <span className="chip" style={{ color: sim.score >= 15 ? "#f6be5c" : "#8fedc0" }}>similarity {sim.score}%</span>
+                <span className="chip" style={{ color: sim.score >= 15 ? "#c9a45c" : "#a3d9bd" }}>similarity {sim.score}%</span>
                 <span className="chip">{sim.matchedWords} matched tokens</span>
                 <span className="chip">{app.online ? "6 source families" : "local indexes only"}</span>
               </div>
@@ -233,7 +233,7 @@ export default function Anywhere({ app }: { app: AppCtx }) {
                 (surface === s.id
                   ? "border-cyan-500/60 bg-cyan-900/50 text-cyan-300 shadow-[0_0_16px_-8px_rgba(66,184,214,0.9)]"
                   : "border-ink-600 bg-ink-800/50 text-mist-400 hover:border-ink-500 hover:text-mist-200")}>
-              <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: surface === s.id ? "#42b8d6" : "#3a4a52" }} />
+              <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: surface === s.id ? "#7ab8c8" : "#3a4a52" }} />
               {s.label}
             </button>
           ))}

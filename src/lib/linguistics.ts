@@ -60,32 +60,32 @@ export interface LanguageAnalysis {
 }
 
 export const CATEGORY_META: Record<IssueCategory, { label: string; tone: string; hint: string }> = {
-  spelling:             { label: "Spelling",             tone: "#e36250", hint: "Malformed or unrecognised words" },
-  "word-usage":         { label: "Word usage",           tone: "#e5934c", hint: "Correctly spelled, wrongly used" },
-  grammar:              { label: "Grammar",              tone: "#f5826c", hint: "Agreement, tense, articles, verbs" },
-  syntax:               { label: "Syntax",               tone: "#6cd0e8", hint: "Sentence construction problems" },
-  punctuation:          { label: "Punctuation",          tone: "#a5e6f4", hint: "Marks, boundaries, spacing" },
-  wordiness:            { label: "Wordiness",            tone: "#e5c65c", hint: "Unnecessary language" },
-  redundancy:           { label: "Redundancy",           tone: "#e5c65c", hint: "Repeated meaning" },
-  clarity:              { label: "Clarity",              tone: "#42b8d6", hint: "Hard to follow" },
-  ambiguity:            { label: "Ambiguity",            tone: "#a78bda", hint: "More than one reading" },
-  repetition:           { label: "Repetition",           tone: "#e5c65c", hint: "Repeated words or structures" },
-  "sentence-structure": { label: "Sentence structure",   tone: "#6cd0e8", hint: "Overloaded or weak sentences" },
-  "paragraph-structure":{ label: "Paragraph structure",  tone: "#a78bda", hint: "Organisation of ideas" },
-  transition:           { label: "Transitions",          tone: "#a78bda", hint: "Relationships between ideas" },
-  style:                { label: "Style",                tone: "#57de9f", hint: "Deliberately subjective" },
-  voice:                { label: "Voice",                tone: "#57de9f", hint: "Distance from chosen voice" },
-  citation:             { label: "Citations",            tone: "#42b8d6", hint: "Reference integrity" },
-  originality:          { label: "Originality",          tone: "#6cd0e8", hint: "Potential similarity" },
-  "ai-pattern":         { label: "AI patterns",          tone: "#a78bda", hint: "Formulaic or machine-like rhythm" },
+  spelling:             { label: "Spelling",             tone: "#c45a4e", hint: "Malformed or unrecognised words" },
+  "word-usage":         { label: "Word usage",           tone: "#c98f5a", hint: "Correctly spelled, wrongly used" },
+  grammar:              { label: "Grammar",              tone: "#d28578", hint: "Agreement, tense, articles, verbs" },
+  syntax:               { label: "Syntax",               tone: "#7ab8c8", hint: "Sentence construction problems" },
+  punctuation:          { label: "Punctuation",          tone: "#a9d3de", hint: "Marks, boundaries, spacing" },
+  wordiness:            { label: "Wordiness",            tone: "#c7ae5e", hint: "Unnecessary language" },
+  redundancy:           { label: "Redundancy",           tone: "#c7ae5e", hint: "Repeated meaning" },
+  clarity:              { label: "Clarity",              tone: "#7ab8c8", hint: "Hard to follow" },
+  ambiguity:            { label: "Ambiguity",            tone: "#a58fc4", hint: "More than one reading" },
+  repetition:           { label: "Repetition",           tone: "#c7ae5e", hint: "Repeated words or structures" },
+  "sentence-structure": { label: "Sentence structure",   tone: "#7ab8c8", hint: "Overloaded or weak sentences" },
+  "paragraph-structure":{ label: "Paragraph structure",  tone: "#a58fc4", hint: "Organisation of ideas" },
+  transition:           { label: "Transitions",          tone: "#a58fc4", hint: "Relationships between ideas" },
+  style:                { label: "Style",                tone: "#79c9a1", hint: "Deliberately subjective" },
+  voice:                { label: "Voice",                tone: "#79c9a1", hint: "Distance from chosen voice" },
+  citation:             { label: "Citations",            tone: "#7ab8c8", hint: "Reference integrity" },
+  originality:          { label: "Originality",          tone: "#7ab8c8", hint: "Potential similarity" },
+  "ai-pattern":         { label: "AI patterns",          tone: "#a58fc4", hint: "Formulaic or machine-like rhythm" },
 };
 
 export const CLASS_META: Record<SeverityClass, { label: string; tone: string }> = {
-  error:       { label: "Errors",       tone: "#e36250" },
-  warning:     { label: "Warnings",     tone: "#e5a63c" },
-  suggestion:  { label: "Suggestions",  tone: "#42b8d6" },
-  style:       { label: "Style notes",  tone: "#57de9f" },
-  information: { label: "Information",  tone: "#8a97a0" },
+  error:       { label: "Errors",       tone: "#c45a4e" },
+  warning:     { label: "Warnings",     tone: "#b08a4a" },
+  suggestion:  { label: "Suggestions",  tone: "#7ab8c8" },
+  style:       { label: "Style notes",  tone: "#79c9a1" },
+  information: { label: "Information",  tone: "#847d6f" },
 };
 
 // Flat engine kind → taxonomy category. Contextual word-choice grammar rules
@@ -114,6 +114,13 @@ function categorise(issue: Issue): IssueCategory {
       if (m.includes("Repetitive opening")) return "repetition";
       if (m.includes("unbroken exposition")) return "paragraph-structure";
       return "sentence-structure";
+    case "structure": {
+      // Paragraphing, spacing and layout findings live under the structure
+      // buckets the taxonomy already has.
+      if (m.includes("paragraph") || m.includes("blank line") || m.includes("one block")) return "paragraph-structure";
+      if (m.includes("space") || m.includes("tab") || m.includes("whitespace")) return "punctuation";
+      return "paragraph-structure";
+    }
     case "grammar": {
       if (PUNCT_SIGNS.some((s) => m.includes(s))) return "punctuation";
       if (WORD_USAGE_SIGNS.some((s) => m.includes(s))) return "word-usage";
@@ -132,6 +139,7 @@ function classify(issue: Issue, category: IssueCategory): SeverityClass {
   if (category === "style" || category === "voice") return "style";
   if (category === "wordiness" || category === "redundancy") return "suggestion";
   if (category === "clarity" || category === "sentence-structure" || category === "paragraph-structure" || category === "transition") return "suggestion";
+  if (issue.kind === "structure") return issue.severity === "low" ? "suggestion" : issue.severity === "high" ? "error" : "warning";
   if (issue.severity === "high") return "error";
   if (issue.severity === "medium") return "warning";
   return "suggestion";

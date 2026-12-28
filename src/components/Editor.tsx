@@ -3,7 +3,7 @@ import type { AppCtx } from "../state";
 import { timeAgo } from "../state";
 import type { Issue } from "../lib/analysis";
 import { rewriteSentences, type RewriteMode } from "../lib/paraphrase";
-import { EDITOR_VOICE_PRESETS } from "../lib/voiceEngine";
+import { VOICE_SPECS, VOICE_BY_ID, rewriteInVoice, rewriteDocumentInVoice, previewVoice, type VoiceId } from "../lib/voiceTransforms";
 import LinguisticRail from "./LinguisticRail";
 import { lookupLocal, rankSenses, wordForms, PHRASE_ALTS, ANTONYMS } from "../lib/dictionary";
 import { suggestFor, slotAt, rankForSlot, type SlotCtx } from "../lib/spell";
@@ -13,7 +13,7 @@ import { PanelHead, IcPen, IcCheck, IcRestore, IcClock, IcSearch, IcLayers, IcX,
 const KIND_LABEL: Record<Issue["kind"], string> = {
   spelling: "Spelling", grammar: "Grammar", wordiness: "Wordiness",
   passive: "Passive voice", style: "Style", dialect: "Dialect", repetition: "Repetition",
-  clarity: "Clarity", rhythm: "Rhythm",
+  clarity: "Clarity", rhythm: "Rhythm", structure: "Structure & spacing",
 };
 
 const KIND_WHY: Record<Issue["kind"], string> = {
@@ -26,6 +26,7 @@ const KIND_WHY: Record<Issue["kind"], string> = {
   repetition: "Repeated phrasing tires the reader and weakens emphasis.",
   clarity: "If the reader must re-read, the sentence is doing avoidable work.",
   rhythm: "Uniform or overloaded rhythm is a strong machine-writing signal and is hard to read.",
+  structure: "Paragraphing and spacing carry meaning. Consistent layout reads as authority.",
 };
 
 // High-confidence, meaning-safe fixes. A fix is "safe" only when it has a
@@ -42,6 +43,7 @@ export default function Editor({ app }: { app: AppCtx }) {
   const [tab, setTab] = useState<"issues" | "linguistics" | "patterns" | "changes" | "versions">("issues");
   const [view, setView] = useState<"write" | "read">("write");
   const [voiceScope, setVoiceScope] = useState<"sentence" | "paragraph" | "doc">("paragraph");
+  const [activeVoice, setActiveVoice] = useState<VoiceId | null>(null);
   const [activeParaIdx, setActiveParaIdx] = useState(0);
   const [find, setFind] = useState("");
   const [replaceWith, setReplaceWith] = useState("");
@@ -59,6 +61,7 @@ export default function Editor({ app }: { app: AppCtx }) {
     fullBefore?: string;
     fullAfter?: string;
     title?: string;
+    voiceId?: VoiceId;
   } | null>(null);
 
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -284,32 +287,55 @@ export default function Editor({ app }: { app: AppCtx }) {
     if (idx >= 0) setActiveParaIdx(Math.min(idx, Math.max(0, paragraphs.length - 1)));
   };
 
-  const applyVoicePreset = (mode: RewriteMode, label: string) => {
+  // ---- Voice engine: each preset rebuilds the prose's pacing, rhythm,
+  // syntax and diction, not just a word or two. `voiceScope` decides what the
+  // transform covers: the sentence under the caret, the active paragraph, or
+  // the whole document (references preserved).
+  const applyVoicePreset = (voiceId: VoiceId) => {
+    const spec = VOICE_BY_ID[voiceId];
     if (voiceScope === "sentence") {
       const ta = taRef.current;
       const pos = ta ? ta.selectionStart : 0;
-      rewriteRange(pos, mode, label + " voice");
+      const range = sentenceAt(pos);
+      if (!range) { app.toast("Place the caret inside a sentence to rewrite it.", "warn"); return; }
+      const after = rewriteInVoice(range.text, voiceId, 5, app.settings.dialect);
+      if (after === range.text) { app.toast("That sentence is already in “" + spec.label + "” voice.", "warn"); return; }
+      setPatternModal({
+        index: -1,
+        before: range.text,
+        after,
+        fullBefore: app.doc,
+        fullAfter: app.doc.slice(0, range.start) + after + app.doc.slice(range.end),
+        title: `Apply “${spec.label}” voice to sentence`,
+        voiceId,
+      });
       return;
     }
     if (voiceScope === "doc") {
-      const chunks = paragraphs.map((p) => {
-        if (/^References\s*$/i.test(p)) return p;
-        const rw = rewriteSentences(p, mode, 4, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
-        return rw.map((c) => c.rewritten || c.original).join(" ");
+      const after = rewriteDocumentInVoice(app.doc, voiceId, 5, app.settings.dialect);
+      if (after === app.doc) { app.toast("Document already reads as “" + spec.label + "”.", "warn"); return; }
+      setPatternModal({
+        index: -1,
+        before: app.doc.slice(0, 600) + (app.doc.length > 600 ? "…" : ""),
+        after: after.slice(0, 600) + (after.length > 600 ? "…" : ""),
+        fullBefore: app.doc,
+        fullAfter: after,
+        title: `Apply “${spec.label}” voice to entire document`,
+        voiceId,
       });
-      const after = chunks.join("\n\n");
-      if (after === app.doc) {
-        app.toast("Document already matches “" + label + "” voice closely.", "warn");
-        return;
-      }
-      setPatternModal({ index: -1, before: app.doc.slice(0, 600) + (app.doc.length > 600 ? "…" : ""), after: after.slice(0, 600) + (after.length > 600 ? "…" : ""), fullBefore: app.doc, fullAfter: after, title: `Apply “${label}” voice to entire document` });
       return;
     }
     const p = paragraphs[safeParaIdx];
     if (!p) return;
-    const rw = rewriteSentences(p, mode, 4, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
-    const after = rw.map((c) => c.rewritten || c.original).join(" ");
-    setPatternModal({ index: safeParaIdx, before: p, after, title: `Apply “${label}” voice to ¶${safeParaIdx + 1}` });
+    const after = rewriteInVoice(p, voiceId, 5, app.settings.dialect);
+    if (after === p) { app.toast("¶" + (safeParaIdx + 1) + " is already in “" + spec.label + "” voice.", "warn"); return; }
+    setPatternModal({
+      index: safeParaIdx,
+      before: p,
+      after,
+      title: `Apply “${spec.label}” voice to ¶${safeParaIdx + 1}`,
+      voiceId,
+    });
   };
 
   const splitActiveParagraph = () => {
@@ -331,9 +357,8 @@ export default function Editor({ app }: { app: AppCtx }) {
 
   const implementPattern = (index: number) => {
     const p = paragraphs[index];
-    const rw = rewriteSentences(p, "natural", 3, { citations: true, terminology: true, quotations: true }, app.settings.dialect);
-    const after = rw.map((c) => c.rewritten || c.original).join(" ");
-    setPatternModal({ index, before: p, after, title: `Rewrite ¶${index + 1} for variation` });
+    const after = rewriteInVoice(p, "human", 5, app.settings.dialect);
+    setPatternModal({ index, before: p, after, title: `Rewrite ¶${index + 1} for variation`, voiceId: "human" });
   };
   const acceptPattern = () => {
     if (!patternModal) return;
@@ -347,7 +372,8 @@ export default function Editor({ app }: { app: AppCtx }) {
       after = paras.join("\n\n");
     }
     const label = patternModal.title ?? ("Rewrote ¶" + (patternModal.index + 1));
-    app.recordChange({ engine: "voice", operation: label, reason: "Inline voice / variation transform", before, after });
+    app.recordChange({ engine: "voice", operation: label, reason: patternModal.voiceId ? "Voice: " + VOICE_BY_ID[patternModal.voiceId].label : "Inline voice / variation transform", before, after });
+    if (patternModal.voiceId) setActiveVoice(patternModal.voiceId);
     commit(after, label);
     app.toast("Applied: " + label);
     setPatternModal(null);
@@ -500,36 +526,45 @@ export default function Editor({ app }: { app: AppCtx }) {
           </div>
         )}
 
-        {/* inline voice & long-paragraph bar */}
-        <div className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-md border border-ink-700 bg-ink-850/90 px-3 py-2">
-          <div className="flex rounded border border-ink-600 bg-ink-900 p-0.5 mr-1">
-            {([["sentence", "Sent"], ["paragraph", `¶${safeParaIdx + 1}`], ["doc", "Doc"]] as const).map(([id, lbl]) => (
+        {/* voice studio bar — scope + voice presets */}
+        <div className="mb-2.5 rounded-lg border border-ink-700 bg-ink-850/90 px-3 py-2.5">
+          <div className="mb-2 flex items-center gap-2">
+            <p className="overline-label">Voice</p>
+            <div className="flex rounded border border-ink-600 bg-ink-900 p-0.5">
+              {([["sentence", "Sentence"], ["paragraph", `¶${safeParaIdx + 1}`], ["doc", "Document"]] as const).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  onClick={() => setVoiceScope(id)}
+                  className={"rounded px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider transition-colors " + (voiceScope === id ? "bg-mint-900 text-mint-300" : "text-mist-500 hover:text-mist-200")}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <span className="ml-auto text-[10.5px] text-mist-500">
+              Rewrites pacing, syntax &amp; diction — not just words
+            </span>
+            <button
+              onClick={splitActiveParagraph}
+              className="rounded border border-ink-600 bg-ink-800 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-cyan-300 hover:border-cyan-500/60"
+              title="Split active long paragraph into two balanced paragraphs"
+            >
+              Split ¶{safeParaIdx + 1}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {VOICE_SPECS.map((v) => (
               <button
-                key={id}
-                onClick={() => setVoiceScope(id)}
-                className={"rounded px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider " + (voiceScope === id ? "bg-mint-900 text-mint-300" : "text-mist-500 hover:text-mist-200")}
+                key={v.id}
+                onClick={() => applyVoicePreset(v.id)}
+                title={`${v.hint}\nChanges: ${v.transforms.join(" · ")}\nApplies to ${voiceScope === "paragraph" ? "¶" + (safeParaIdx + 1) : voiceScope === "sentence" ? "the sentence at the caret" : "the whole document"}`}
+                className={"group flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all " + (activeVoice === v.id ? "border-mint-500/70 bg-mint-900/60 text-mint-200" : "border-ink-600 bg-ink-800/70 text-mist-200 hover:border-mint-600/60 hover:text-mint-300")}
               >
-                {lbl}
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: v.tone }} />
+                {v.label}
               </button>
             ))}
           </div>
-          {EDITOR_VOICE_PRESETS.map((v) => (
-            <button
-              key={v.id}
-              onClick={() => applyVoicePreset(v.mode, v.label)}
-              title={`${v.hint} — applies to ${voiceScope === "paragraph" ? "¶" + (safeParaIdx + 1) : voiceScope}`}
-              className="rounded-full border border-ink-600 bg-ink-800/70 px-2.5 py-0.5 text-[11px] font-medium text-mist-200 transition-colors hover:border-mint-600/60 hover:text-mint-300"
-            >
-              {v.label}
-            </button>
-          ))}
-          <button
-            onClick={splitActiveParagraph}
-            className="ml-auto rounded border border-ink-600 bg-ink-800 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-cyan-300 hover:border-cyan-500/60"
-            title="Split active long paragraph into two balanced paragraphs"
-          >
-            Split ¶{safeParaIdx + 1}
-          </button>
         </div>
 
         {/* tiered fix bar */}
@@ -591,7 +626,7 @@ export default function Editor({ app }: { app: AppCtx }) {
               onKeyUp={(e) => trackCaretParagraph(e.currentTarget.selectionStart)}
               spellCheck={false}
               style={{ scrollbarGutter: "stable" }}
-              className="absolute inset-0 z-10 h-full w-full resize-none overflow-y-auto bg-transparent px-14 py-8 font-sans text-[14.5px] leading-[28px] text-transparent caret-[#1e2b23] outline-none selection:bg-[rgba(52,201,134,0.32)] placeholder:text-[#9aa89e]"
+              className="absolute inset-0 z-10 h-full w-full resize-none overflow-y-auto bg-transparent px-14 py-8 font-sans text-[14.5px] leading-[28px] text-transparent caret-[#1e2b23] outline-none selection:bg-[rgba(85, 179, 136, 0.45)] placeholder:text-[#9aa89e]"
               placeholder="Begin writing. Wrong words are underlined live. Double-click a word for synonyms; right-click for quick fixes."
             />
           </div>
@@ -715,6 +750,10 @@ export default function Editor({ app }: { app: AppCtx }) {
           <span>{a.words} words</span><span className="text-ink-500">·</span>
           <span>{a.sentences} sentences</span><span className="text-ink-500">·</span>
           <span>{a.paragraphs} ¶</span>
+          {(() => {
+            const struct = a.issues.filter((i) => i.kind === "structure").length;
+            return struct > 0 ? <><span className="text-ink-500">·</span><span className="text-amber-400">{struct} layout note{struct === 1 ? "" : "s"}</span></> : null;
+          })()}
           <span className="ml-auto flex items-center gap-1.5 text-mint-500"><span className="led" /> engines live</span>
         </div>
       </div>
@@ -740,7 +779,7 @@ export default function Editor({ app }: { app: AppCtx }) {
           )}
           {tab === "issues" && (
             visibleIssues.length === 0 ? (
-              <Empty icon={<IcCheck size={22} className="text-mint-500" />} title="No findings" sub="Spelling, grammar, clarity and style checks all pass." />
+              <Empty icon={<IcCheck size={22} className="text-mint-500" />} title="No findings" sub="Spelling, grammar, paragraphing, spacing and style checks all pass." />
             ) : (
               <div className="space-y-4">
                 {ignored.size > 0 && (
@@ -903,14 +942,37 @@ export default function Editor({ app }: { app: AppCtx }) {
       </aside>
 
       {/* pattern before/after modal */}
-      {patternModal && (
+      {patternModal && (() => {
+        const spec = patternModal.voiceId ? VOICE_BY_ID[patternModal.voiceId] : null;
+        const pv = patternModal.voiceId ? previewVoice(patternModal.before, patternModal.voiceId, 5, app.settings.dialect) : null;
+        const afterPv = patternModal.voiceId ? previewVoice(patternModal.after, patternModal.voiceId, 5, app.settings.dialect) : null;
+        return (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-ink-950/70 p-4 backdrop-blur-[2px]" onClick={() => setPatternModal(null)}>
-          <div className="anim-rise w-full max-w-2xl rounded-lg border border-ink-600 bg-ink-900" onClick={(e) => e.stopPropagation()}>
+          <div className="anim-rise w-full max-w-3xl rounded-lg border border-ink-600 bg-ink-900" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-ink-700 px-5 py-3.5">
-              <p className="font-display text-[15px] font-bold text-mist-100">{patternModal.title ?? `Rewrite ¶${patternModal.index + 1} for variation`}</p>
+              <div className="min-w-0">
+                <p className="font-display text-[15px] font-bold text-mist-100">{patternModal.title ?? `Rewrite ¶${patternModal.index + 1} for variation`}</p>
+                {spec && (
+                  <p className="mt-0.5 text-[11px] text-mist-500">
+                    {spec.hint}
+                    {pv && afterPv && (
+                      <span className="ml-2 font-mono text-[10px] text-cyan-300">
+                        {pv.stats.sentences} → {afterPv.stats.sentences} sentences · {pv.stats.avgWords} → {afterPv.stats.avgWords} words/sentence
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
               <button className="rounded p-1 text-mist-400 hover:text-mist-100" onClick={() => setPatternModal(null)}><IcX size={16} /></button>
             </div>
-            <div className="grid max-h-[60vh] gap-4 overflow-y-auto p-5 md:grid-cols-2">
+            {spec && (
+              <div className="flex flex-wrap gap-1.5 border-b border-ink-700 px-5 py-2.5">
+                {spec.transforms.map((t) => (
+                  <span key={t} className="rounded-full border border-ink-600 bg-ink-800/70 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-mist-400">{t}</span>
+                ))}
+              </div>
+            )}
+            <div className="grid max-h-[56vh] gap-4 overflow-y-auto p-5 md:grid-cols-2">
               <div>
                 <p className="overline-label mb-1.5">Before</p>
                 <p className="whitespace-pre-line rounded-md border border-ink-700 bg-ink-800/60 p-3 text-[12.5px] leading-relaxed text-mist-400">{patternModal.before}</p>
@@ -927,7 +989,8 @@ export default function Editor({ app }: { app: AppCtx }) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

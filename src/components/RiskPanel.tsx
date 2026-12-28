@@ -4,11 +4,11 @@ import { Gauge, Meter, PanelHead, IcShield, IcAlert, IcInfo, IcCheck, IcShuffle 
 import type { RiskBand } from "../lib/analysis";
 
 const BAND_META: Record<RiskBand, { label: string; color: string }> = {
-  low: { label: "Low Risk", color: "#34c986" },
-  moderate: { label: "Moderate Risk", color: "#e5a63c" },
-  elevated: { label: "Elevated Risk", color: "#f5826c" },
-  high: { label: "High Risk", color: "#e36250" },
-  inconclusive: { label: "Inconclusive", color: "#8a97a0" },
+  low: { label: "Low Risk", color: "#55b388" },
+  moderate: { label: "Moderate Risk", color: "#b08a4a" },
+  elevated: { label: "Elevated Risk", color: "#d28578" },
+  high: { label: "High Risk", color: "#c45a4e" },
+  inconclusive: { label: "Inconclusive", color: "#847d6f" },
 };
 
 function mapDocBand(band: string): RiskBand {
@@ -46,7 +46,7 @@ export default function RiskPanel({ app }: { app: AppCtx }) {
           <div className="panel">
             <PanelHead icon={<IcShield size={14} />} title="AI writing risk" right={<span className="chip">document level</span>} />
             <div className="flex flex-col items-center p-5">
-              <Gauge value={r.probability} size={168} stroke={12} color={meta.color} glow>
+              <Gauge value={r.probability} size={168} stroke={12} color={meta.color}>
                 <span className="font-display text-[40px] font-bold text-mist-100">{docTooShort ? "—" : r.probability + "%"}</span>
                 <span className="font-mono text-[8.5px] uppercase tracking-wider text-mist-500">est. probability</span>
               </Gauge>
@@ -79,7 +79,7 @@ export default function RiskPanel({ app }: { app: AppCtx }) {
               <div className="mt-4 w-full rounded-md border border-ink-700 bg-ink-850 p-3.5">
                 <div className="flex items-baseline justify-between">
                   <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-mist-500">AI writing grade</p>
-                  <span className="font-display text-[26px] font-bold leading-none" style={{ color: grade.letter === "A" || grade.letter === "B" ? "#8fedc0" : grade.letter === "C" ? "#f6be5c" : "#f5826c" }}>{grade.letter}</span>
+                  <span className="font-display text-[26px] font-bold leading-none" style={{ color: grade.letter === "A" || grade.letter === "B" ? "#a3d9bd" : grade.letter === "C" ? "#c9a45c" : "#d28578" }}>{grade.letter}</span>
                 </div>
                 <p className="mt-1 text-[11px] text-mist-400">{grade.label}.</p>
                 <p className="mt-1.5 border-t border-ink-700 pt-1.5 text-[10px] leading-relaxed text-mist-600">
@@ -111,9 +111,9 @@ export default function RiskPanel({ app }: { app: AppCtx }) {
                 <div key={ind.key}>
                   <div className="mb-1 flex items-baseline justify-between text-[11.5px]">
                     <span className="text-mist-300">{ind.label}</span>
-                    <span className="font-mono text-[10.5px]" style={{ color: ind.score >= 66 ? "#8fedc0" : ind.score >= 40 ? "#f6be5c" : "#f5826c" }}>{ind.display}</span>
+                    <span className="font-mono text-[10.5px]" style={{ color: ind.score >= 66 ? "#a3d9bd" : ind.score >= 40 ? "#c9a45c" : "#d28578" }}>{ind.display}</span>
                   </div>
-                  <Meter value={ind.score} color={ind.score >= 66 ? "#34c986" : ind.score >= 40 ? "#e5a63c" : "#e36250"} />
+                  <Meter value={ind.score} color={ind.score >= 66 ? "#55b388" : ind.score >= 40 ? "#b08a4a" : "#c45a4e"} />
                   <p className="mt-1 text-[9.5px] leading-snug text-mist-600">{ind.note}</p>
                 </div>
               ))}

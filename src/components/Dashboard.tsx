@@ -125,7 +125,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
             } />
             <div className="flex flex-col gap-5 p-4 md:flex-row md:items-center">
               <div className="flex shrink-0 flex-col items-center gap-2">
-                <Gauge value={scores.document} size={148} stroke={11} color={toneColor(scores.document)} glow>
+                <Gauge value={scores.document} size={148} stroke={11} color={toneColor(scores.document)}>
                   <Num value={scores.document} className="font-display text-[38px] font-bold leading-none tabular-nums text-mist-100" />
                   <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-mist-500">/ 100</span>
                 </Gauge>
@@ -157,7 +157,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
               <div className="p-4">
                 {a.sentenceLens.length ? (
                   <>
-                    <Bar data={a.sentenceLens} color="#34c986" height={72} />
+                    <Bar data={a.sentenceLens} color="#55b388" height={72} />
                     <div className="mt-3 flex items-center justify-between text-[11px] text-mist-500">
                       <span>shortest {a.shortestSentence.len}w</span>
                       <span className="font-mono uppercase tracking-wider">burstiness {Math.round(a.burstiness)} / 100</span>
@@ -227,7 +227,7 @@ export default function Dashboard({ app }: { app: AppCtx }) {
 
           <div className="panel">
             <PanelHead icon={<IcRadar size={14} />} title="Issue taxonomy" right={
-              <span className="chip" style={{ color: app.language.classCounts.error ? "#f5826c" : "#8fedc0", borderColor: app.language.classCounts.error ? "#f5826c55" : "#34c98655" }}>
+              <span className="chip" style={{ color: app.language.classCounts.error ? "#d28578" : "#a3d9bd", borderColor: app.language.classCounts.error ? "#d2857855" : "#55b38855" }}>
                 {app.language.classCounts.error}E · {app.language.classCounts.warning}W · {app.language.classCounts.suggestion + app.language.classCounts.style + app.language.classCounts.information}S
               </span>
             } />

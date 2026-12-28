@@ -24,7 +24,7 @@ export default function FingerprintPanel({ app }: { app: AppCtx }) {
     app.toast("“" + selected.label + "” profile now reflects this document");
   };
 
-  const consistencyColor = pct >= 80 ? "#34c986" : pct >= 62 ? "#e5a63c" : "#e36250";
+  const consistencyColor = pct >= 80 ? "#55b388" : pct >= 62 ? "#b08a4a" : "#c45a4e";
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-4 p-4 lg:p-5">
@@ -54,7 +54,7 @@ export default function FingerprintPanel({ app }: { app: AppCtx }) {
                       className={
                         "w-full rounded-md border p-3 text-left transition-all duration-150 " +
                         (active
-                          ? "border-mint-600/70 bg-mint-900/50 shadow-[0_0_20px_-10px_rgba(52,201,134,0.9)]"
+                          ? "border-mint-600/70 bg-mint-900/50"
                           : "border-ink-700 bg-ink-850 hover:border-ink-500 hover:bg-ink-800")
                       }
                     >
@@ -90,7 +90,7 @@ export default function FingerprintPanel({ app }: { app: AppCtx }) {
             <div className="panel md:col-span-2">
               <PanelHead title="Profile consistency" />
               <div className="flex flex-col items-center p-5">
-                <Gauge value={pct} size={150} stroke={11} color={consistencyColor} glow>
+                <Gauge value={pct} size={150} stroke={11} color={consistencyColor}>
                   <span className="font-display text-[34px] font-bold text-mist-100">{pct}%</span>
                   <span className="font-mono text-[8.5px] uppercase tracking-wider text-mist-500">consistency</span>
                 </Gauge>
@@ -118,8 +118,8 @@ export default function FingerprintPanel({ app }: { app: AppCtx }) {
                         </span>
                       </div>
                       <div className="relative">
-                        <Meter value={(d.profile / max) * 100} color="#42b8d6" />
-                        <div className="mt-1"><Meter value={(d.doc / max) * 100} color="#34c986" /></div>
+                        <Meter value={(d.profile / max) * 100} color="#7ab8c8" />
+                        <div className="mt-1"><Meter value={(d.doc / max) * 100} color="#55b388" /></div>
                       </div>
                     </li>
                   );

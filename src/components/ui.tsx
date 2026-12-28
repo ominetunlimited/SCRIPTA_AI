@@ -64,15 +64,16 @@ export const IcPlus = (p: IconProps) => (<svg {...base(p)}><path d="M12 5v14M5 1
 export const IcFolder = (p: IconProps) => (<svg {...base(p)}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /></svg>);
 export const IcLogo = (p: IconProps) => (
   <svg width={p.size ?? 26} height={p.size ?? 26} viewBox="0 0 32 32" className={p.className}>
-    <rect width="32" height="32" rx="7" fill="#10201A" />
-    <rect width="32" height="32" rx="7" stroke="#263833" strokeWidth="1" fill="none" />
-    <path d="M7 9l4 14 5-10 5 10 4-14" stroke="#34C986" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    <rect width="32" height="32" rx="5" fill="#1d1c1a" />
+    <rect x="0.5" y="0.5" width="31" height="31" rx="4.5" stroke="#35322d" strokeWidth="1" fill="none" />
+    <path d="M8 21.5c2.2 1.4 4.6 1.6 6.2.4 1.4-1 1.2-2.4-.4-3.2-1.2-.6-3.4-1-3.8-2.6-.4-1.6 1.2-2.8 3.4-3.2 1.6-.3 3.2-.1 4.6.6" stroke="#79C9A1" strokeWidth="2" fill="none" strokeLinecap="round" />
+    <path d="M8 10.5h16" stroke="#4b4741" strokeWidth="1" strokeLinecap="round" />
   </svg>
 );
 
 // --------------------------------- gauge ----------------------------------
 
-export function Gauge({ value, size = 92, stroke = 7, color, track = "#1b2925", children, glow }: {
+export function Gauge({ value, size = 92, stroke = 7, color, track = "#282622", children, }: {
   value: number; size?: number; stroke?: number; color: string; track?: string;
   children?: React.ReactNode; glow?: boolean;
 }) {
@@ -91,7 +92,7 @@ export function Gauge({ value, size = 92, stroke = 7, color, track = "#1b2925", 
           cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none"
           strokeLinecap="round" strokeDasharray={c}
           strokeDashoffset={c * (1 - v / 100)}
-          style={{ transition: "stroke-dashoffset .9s cubic-bezier(.22,.9,.3,1), stroke .4s", filter: glow ? `drop-shadow(0 0 6px ${color}66)` : undefined }}
+          style={{ transition: "stroke-dashoffset .7s cubic-bezier(.22,.9,.3,1), stroke .3s" }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">{children}</div>
@@ -156,7 +157,7 @@ export function SevDot({ sev }: { sev: "high" | "medium" | "low" }) {
   return <span className={"inline-block h-1.5 w-1.5 rounded-full " + c} />;
 }
 
-export function Bar({ data, color = "#34c986", height = 44 }: { data: number[]; color?: string; height?: number }) {
+export function Bar({ data, color = "#55b388", height = 44 }: { data: number[]; color?: string; height?: number }) {
   const max = Math.max(1, ...data);
   return (
     <div className="flex items-end gap-[3px]" style={{ height }}>

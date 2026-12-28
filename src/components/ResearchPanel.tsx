@@ -91,7 +91,7 @@ export default function ResearchPanel({ app }: { app: AppCtx }) {
           <div className="flex items-center gap-1 rounded-md border border-ink-600 bg-ink-800 p-0.5">
             {STYLES.map((s) => (
               <button key={s} onClick={() => { setStyle(s); app.log("user", "Citation style set to " + s); }}
-                className={"rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all " + (style === s ? "bg-mint-900 text-mint-300 shadow-[inset_0_0_0_1px_rgba(52,201,134,0.4)]" : "text-mist-500 hover:text-mist-200")}>
+                className={"rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-all " + (style === s ? "bg-mint-900 text-mint-300 shadow-[inset_0_0_0_1px_rgba(85, 179, 136, 0.45)]" : "text-mist-500 hover:text-mist-200")}>
                 {s}
               </button>
             ))}

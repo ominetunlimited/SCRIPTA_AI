@@ -12,6 +12,7 @@ import { collectSpelling, isKnownWord } from "../src/lib/spell.ts";
 import { PROPER_NOUNS } from "../src/lib/dictionary.ts";
 import { computeFingerprint } from "../src/lib/fingerprint.ts";
 import { runAction } from "../src/lib/assistant.ts";
+import { VOICE_SPECS, rewriteInVoice, voiceDistance } from "../src/lib/voiceTransforms.ts";
 
 let fails = 0;
 const ok = (name, cond, detail = "") => {
@@ -113,6 +114,40 @@ const q = analyze("The question of what we owe students will not answer itself."
 ok("no false nominalisation on question", !q.issues.some((i) => /nominalisation/i.test(i.message)), q.issues.map((i) => i.message).join(";"));
 // 1-letter words are recognised vocabulary
 ok("letter words known", isKnownWord("a") && isKnownWord("i"));
+
+// ---------- 4c. voice variety (the editor's voice presets) ----------
+// A realistic paragraph: each of the ten voices must produce its own
+// structure/pacing, not the same rewrite with one word changed.
+const voiceSrc = "Universities have spent the last three years reacting to a problem they could not name. When large language models became widely available in late 2022, institutions moved quickly to ban, restrict, or quietly tolerate tools that many staff members were already using themselves. The result, in most faculties, has been a patchwork of policies that students find confusing and lecturers find difficult to enforce.";
+const voiceOuts = Object.fromEntries(VOICE_SPECS.map((v) => [v.id, rewriteInVoice(voiceSrc, v.id, 5, "british")]));
+// Structural differentiation: sentence count varies across voices.
+const sentCounts = VOICE_SPECS.map((v) => voiceOuts[v.id].split(/(?<=[.!?])\s+/).filter(Boolean).length);
+ok("voices differ in sentence count", new Set(sentCounts).size >= 2, VOICE_SPECS.map((v, i) => v.id + ":" + sentCounts[i]).join(" "));
+// Pairwise distinctness: every voice pair differs in wording/structure.
+let minDist = 1, minPair = "";
+for (const a of VOICE_SPECS) for (const b of VOICE_SPECS) {
+  if (!(a.id < b.id)) continue;
+  const d = voiceDistance(voiceOuts[a.id], voiceOuts[b.id]);
+  if (d < minDist) { minDist = d; minPair = a.id + "/" + b.id; }
+}
+ok("all 10 voices distinct", minDist > 0.02, "min distance " + minDist.toFixed(3) + " (" + minPair + ")");
+// Voice-specific signatures: academic hedges, official uses shall, journalistic breaks sentences.
+ok("official uses impersonal framing", /\bIt is provided that\b|\bshall\b|\bpersons\b/.test(voiceOuts.official), voiceOuts.official.slice(0, 90));
+ok("journalistic breaks long sentences", sentCounts[VOICE_SPECS.findIndex((v) => v.id === "journalistic")] > sentCounts[VOICE_SPECS.findIndex((v) => v.id === "academic")] - 1, sentCounts.join(","));
+// No fragments or broken clauses produced by the split logic.
+const frags = VOICE_SPECS.flatMap((v) => voiceOuts[v.id].split(/(?<=[.!?])\s+/).filter((s) => s.trim() && s.trim().split(/\s+/).length < 4));
+ok("voices emit no fragments", frags.length === 0, frags.slice(0, 3).join(" | "));
+// Voice rewrite repairs known misspellings rather than carrying them along.
+const typoOut = rewriteInVoice("Definately, the seperate evidence was thin.", "academic", 5, "british");
+ok("voice rewrite repairs typos", !/definately|seperate/i.test(typoOut), typoOut);
+
+// ---------- 4d. structure & spacing checks (Grammarly-style) ----------
+const structDoc = "This is a sentence.Next one,no space.  Double spaces here.\n\n\n\n" + "The long paragraph ".repeat(60) + "ends.\n\n \tIndented with a mixed prefix.";
+const structIssues = analyze(structDoc, "general", [], "british").issues.filter((i) => i.kind === "structure");
+ok("structure checks fire", structIssues.length >= 5, structIssues.map((i) => i.message.slice(0, 40)).join(" | "));
+ok("missing space detected", structIssues.some((i) => /Missing space/.test(i.message)));
+ok("extra blank lines detected", structIssues.some((i) => /blank lines/.test(i.message)));
+ok("long paragraph detected", structIssues.some((i) => /Long paragraph/.test(i.message)));
 
 // ---------- 5. assistant ----------
 const sum = runAction("summarise", SAMPLE_DOC, a, true);

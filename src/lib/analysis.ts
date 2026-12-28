@@ -10,7 +10,7 @@ import {
 import { PROPER_NOUNS } from "./dictionary";
 import { collectSpelling } from "./spell";
 
-export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "style" | "dialect" | "repetition" | "clarity" | "rhythm";
+export type IssueKind = "spelling" | "grammar" | "wordiness" | "passive" | "style" | "dialect" | "repetition" | "clarity" | "rhythm" | "structure";
 
 export type WritingModeLite = "general" | "academic" | "creative" | "journalist";
 
@@ -576,6 +576,7 @@ export function analyze(doc: string, mode: WritingModeLite = "general", dictiona
 
   let issues = collectIssues(doc, body, dictionary, dialect);
   const clarityIssues = collectClarity(body, sentences, cv, paragraphs, mode);
+  const structureIssues = collectStructure(doc, body);
   const clarityDupes = new Set<string>();
   issues = issues.concat(clarityIssues.filter((c) => {
     // Clarity's duplicated-word check overlaps the grammar rule ("the the");
@@ -586,6 +587,7 @@ export function analyze(doc: string, mode: WritingModeLite = "general", dictiona
     clarityDupes.add(key);
     return true;
   }));
+  issues = issues.concat(structureIssues);
   // Creative writing is allowed its contractions and informal texture.
   if (mode === "creative") issues = issues.filter((i) => i.kind !== "style");
   // collectIssues copies the matched text (with the ellipsis added by ctx()) as
@@ -697,6 +699,102 @@ export function analyze(doc: string, mode: WritingModeLite = "general", dictiona
   };
 }
 
+// Structure engine — paragraphing, spacing and layout checks (Grammarly-style).
+// These are the things a writer notices immediately but a spell/grammar rule
+// never sees: inconsistent paragraphing, missing breaks, stray whitespace,
+// walls of text, orphaned one-line paragraphs, and list/heading markers.
+function collectStructure(doc: string, body: string): Issue[] {
+  const out: Issue[] = [];
+  let n = 0;
+  const push = (severity: Issue["severity"], message: string, match: string, replacement: string, index: number, why?: string) => {
+    const at = Math.max(0, index);
+    out.push({
+      id: `st-${n++}`, kind: "structure", severity, message, match, replacement,
+      index: at, context: doc.slice(Math.max(0, at - 40), at + match.length + 60), engine: "writing", why,
+    });
+  };
+
+  // --- Paragraph structure -------------------------------------------------
+  // Split on blank lines; a "paragraph" is any non-empty block.
+  const blocks = body.split(/\n{2,}/).map((p, i) => ({ raw: p, i })).filter((b) => b.raw.trim().length > 0);
+  for (const b of blocks) {
+    const text = b.raw.trim();
+    const at = body.indexOf(b.raw);
+    const wc = wordTokens(text).length;
+    const sents = splitSentences(text).length;
+    // Walls of text: a paragraph over ~140 words is hard to scan.
+    if (wc > 140) {
+      push("medium", `Long paragraph (${wc} words). Consider splitting around a new idea — readers skim walls of text.`, text.slice(0, 40) + "…", "", at,
+        "Paragraphs over ~140 words lose the reader. Break at the point where the focus changes.");
+    }
+    // Too many ideas in one paragraph: 9+ sentences.
+    if (sents >= 9) {
+      push("low", `Dense paragraph (${sents} sentences). Split into two so each carries one idea.`, text.slice(0, 40) + "…", "", at);
+    }
+    // A one-sentence paragraph is fine for emphasis; flagged only for 25+ words in mid-document.
+    if (sents === 1 && wc >= 40 && b.i > 0 && b.i < blocks.length - 1) {
+      push("low", `Isolated ${wc}-word paragraph. Check that the break is intentional (an aside or emphasis).`, text.slice(0, 40) + "…", "", at);
+    }
+    // First sentence much shorter than the rest: a "one-line" opener that reads like a stray line.
+    // (only flag the obvious case: a tiny first sentence followed by a long body)
+  }
+  // Missing paragraph breaks: a long run of sentences with no blank line.
+  // (A body under 260 words may legitimately be one paragraph.)
+  if (blocks.length === 1 && wordTokens(body).length > 260) {
+    push("medium", "No paragraph breaks — the whole document is one block. Break it into paragraphs by idea.", "", "", 0);
+  }
+
+  // --- Spacing & whitespace -------------------------------------------------
+  // Trailing spaces at line ends.
+  for (const m of body.matchAll(/[ \t]+$/gm)) {
+    const before = body.slice(Math.max(0, (m.index ?? 0) - 30), m.index ?? 0);
+    push("low", "Trailing whitespace at the end of a line.", m[0], "", m.index ?? 0,
+      "Trailing spaces cause uneven right edges and make diffs noisy.");
+    void before;
+  }
+  // Tab characters used for indentation (mixed with spaces).
+  const tabs = (body.match(/\t/g) ?? []).length;
+  if (tabs > 0) push("low", `${tabs} tab character${tabs === 1 ? "" : "s"} in the text. Use spaces (or paragraph breaks) for indentation.`, "\t", "  ", body.indexOf("\t"));
+  // Three or more consecutive line breaks (a run of blank lines).
+  for (const m of body.matchAll(/\n{3,}/g)) {
+    push("low", `Run of ${m[0].length - 1} blank lines. Keep a single blank line between paragraphs.`, m[0], "\n\n", m.index ?? 0);
+  }
+  // Missing space after a sentence-ending punctuation mark ("word.Next").
+  for (const m of body.matchAll(/([a-z]{2})([.!?])([A-Z][a-z]{2,})/g)) {
+    push("medium", `Missing space after the period (“${m[2]}${m[3]}”).`, m[0], `${m[1]}${m[2]} ${m[3]}`, m.index ?? 0);
+  }
+  // Missing space after a comma ("word,Next").
+  for (const m of body.matchAll(/([a-z]{2}),([A-Za-z]{2,})/g)) {
+    push("medium", `Missing space after the comma (“,${m[2].slice(0, 6)}…”).`, m[0], `${m[1]}, ${m[2]}`, m.index ?? 0);
+  }
+  // Double space inside a sentence (mid-line, not at line start).
+  for (const m of body.matchAll(/(\w) {2,}(\w)/g)) {
+    push("low", "Extra spaces between words.", m[0], `${m[1]} ${m[2]}`, m.index ?? 0);
+  }
+  // Leading space at the start of a paragraph.
+  for (const b of blocks) {
+    const lead = b.raw.match(/^[ \t]+/);
+    if (lead) {
+      const at = body.indexOf(b.raw);
+      push("low", "Paragraph begins with a space — use a blank line for spacing, not indentation.", lead[0], "", at >= 0 ? at : 0,
+        "Paragraph breaks separate ideas; leading spaces are invisible in most editors and break export layouts.");
+    }
+  }
+  // Space before a line break inside a sentence (word + space then newline in the middle of a paragraph).
+  // (Not flagged: single newlines within a paragraph are a wrapping choice.)
+
+  // --- List & heading markers ------------------------------------------------
+  // A list marker used once looks like a stray bullet — only flag if there are 2+.
+  const bullets = (body.match(/^\s*[-*•]\s+/gm) ?? []).length;
+  const numbered = (body.match(/^\s*\d+[.)]\s+/gm) ?? []).length;
+  if (bullets >= 2 && numbered >= 2) {
+    push("low", "Mixed bullet and numbered lists. Pick one list style for consistency.", "", "", 0);
+  }
+  // Inline list without a lead-in: "such as a, b, c and" handled elsewhere; skip.
+
+  return out;
+}
+
 // Clarity engine + sentence intelligence (dedicated passes, mode-aware).
 function collectClarity(body: string, sentences: string[], cv: number, paragraphs: string[], mode: WritingModeLite): Issue[] {
   const out: Issue[] = [];
@@ -793,9 +891,9 @@ export function withResearchScores(a: Analysis, researchIssues: number, identifi
 export function severityRank(s: Issue["severity"]): number { return s === "high" ? 2 : s === "medium" ? 1 : 0; }
 
 export function toneColor(score: number): string {
-  return score >= 75 ? "#34c986" : score >= 50 ? "#e5a63c" : "#e36250";
+  return score >= 75 ? "#55b388" : score >= 50 ? "#b08a4a" : "#c45a4e";
 }
 
 export function riskColor(band: string): string {
-  return band === "low" ? "#34c986" : band === "guarded" ? "#e5a63c" : band === "elevated" ? "#f5826c" : "#e36250";
+  return band === "low" ? "#55b388" : band === "guarded" ? "#b08a4a" : band === "elevated" ? "#d28578" : "#c45a4e";
 }

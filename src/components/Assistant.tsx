@@ -158,7 +158,7 @@ export default function AssistantPanel({ app }: { app: AppCtx }) {
           <p className="overline-label">Actions</p>
           {liveReady ? (
             <label className="flex cursor-pointer items-center gap-1.5 font-mono text-[9.5px] text-mint-300">
-              <input type="checkbox" checked={useLiveForActions} onChange={(e) => setUseLiveForActions(e.target.checked)} className="accent-[#34c986]" />
+              <input type="checkbox" checked={useLiveForActions} onChange={(e) => setUseLiveForActions(e.target.checked)} className="accent-[#55b388]" />
               use live AI
             </label>
           ) : (

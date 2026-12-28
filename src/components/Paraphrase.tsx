@@ -406,7 +406,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
       {selectedChange && (
         <div className="panel anim-rise border-cyan-500/30">
           <PanelHead
-            icon={<span className="inline-block h-2 w-2 rounded-full" style={{ background: selectedChange.type !== "none" ? CHANGE_META[selectedChange.type as Exclude<ChangeType, "none">].color : "#34c986" }} />}
+            icon={<span className="inline-block h-2 w-2 rounded-full" style={{ background: selectedChange.type !== "none" ? CHANGE_META[selectedChange.type as Exclude<ChangeType, "none">].color : "#55b388" }} />}
             title={"Change inspector — " + (selectedChange.type !== "none" ? CHANGE_META[selectedChange.type as Exclude<ChangeType, "none">].label : "Minor wording")}
             right={<button className="btn-ghost px-2 py-1 text-[11px]" onClick={() => setSelected(null)}><IcX size={12} /> Close</button>}
           />
@@ -458,7 +458,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
                 <div key={m.label} className="anim-rise rounded-md border border-ink-700 bg-ink-800/60 p-3">
                   <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-mist-500">{m.label}</p>
                   <p className={"mt-1 font-display text-[16px] font-bold " + (m.good ? "text-mint-300" : "text-amber-300")}>{m.value}</p>
-                  <Meter value={m.pct} color={m.good ? "#34c986" : "#e5a63c"} className="mt-2" />
+                  <Meter value={m.pct} color={m.good ? "#55b388" : "#b08a4a"} className="mt-2" />
                 </div>
               ))}
             </div>
