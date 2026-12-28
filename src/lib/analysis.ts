@@ -186,9 +186,19 @@ function pushIssue(list: Issue[], kind: IssueKind, severity: Issue["severity"], 
 function collectIssues(text: string, bodyText: string, dictionary: string[] = [], dialect: "british" | "american" = "british"): Issue[] {
   const issues: Issue[] = [];
   const seen = new Set<string>();
+  const spanSeen = new Set<string>();
   const add = (kind: IssueKind, severity: Issue["severity"], message: string, match: string, replacement: string, index: number, confidence?: number, why?: string, category?: string) => {
     const key = `${kind}:${index}:${match}`;
     if (seen.has(key)) return;
+    // One finding per span: a later rule hitting the same text at the same
+    // offset ("Repeated word." vs "Duplicated word.") must not double-report it.
+    // Only applies to located matches — document-level findings (empty match at
+    // index 0) are distinct by message.
+    if (match) {
+      const span = `${index}:${match.toLowerCase()}`;
+      if (spanSeen.has(span)) return;
+      spanSeen.add(span);
+    }
     seen.add(key);
     pushIssue(issues, kind, severity, message, match, replacement, index, text, confidence, why, category);
   };
@@ -209,7 +219,7 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
 
   // Grammar rules
   const rules: { re: RegExp; sev: Issue["severity"]; msg: (m: string) => string; fix: (m: string) => string; kind: IssueKind }[] = [
-    { re: /\b(\w+)\s+\1\b(?!\w)/gi, sev: "high", kind: "grammar", msg: () => "Repeated word.", fix: (x) => x.split(/\s+/)[0] },
+    { re: /\b([a-zA-Z']+)\s+\1\b(?!\w)/gi, sev: "high", kind: "grammar", msg: () => "Repeated word.", fix: (x) => x.split(/\s+/)[0] },
     { re: /\b(could|should|would|must)\s+of\b/gi, sev: "high", kind: "grammar", msg: (x) => `“${x}” — did you mean the auxiliary “have”?`, fix: (x) => x.replace(/\bof\b/i, "have") },
     { re: /\birregardless\b/gi, sev: "medium", kind: "grammar", msg: () => "“Irregardless” is nonstandard; use “regardless”.", fix: () => "regardless" },
     { re: /\bvery\s+unique\b/gi, sev: "medium", kind: "grammar", msg: () => "“Unique” is absolute — it cannot be modified.", fix: () => "unique" },
@@ -223,7 +233,6 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
     { re: /\bat this point in time\b/gi, sev: "low", kind: "wordiness", msg: () => "Wordy — “now” is enough.", fix: () => "now" },
     { re: /\beach and every\b/gi, sev: "low", kind: "wordiness", msg: () => "Redundant pair — pick one.", fix: () => "every" },
     { re: /\bfirst and foremost\b/gi, sev: "low", kind: "wordiness", msg: () => "Padding — “first” is enough.", fix: () => "first" },
-    { re: /\bthe the\b/gi, sev: "high", kind: "grammar", msg: () => "Duplicated article.", fix: () => "the" },
     { re: /\ba\s+(a[bcdefghjklmnopqrstuvwxyz]\w*|e\w*|i\w*|o\w*)\b/gi, sev: "medium", kind: "grammar", msg: (x) => `Article agreement — should be “an ${x.split(/\s+/)[1]}”.`, fix: (x) => "an " + x.split(/\s+/)[1] },
     { re: /\ban\s+(b\w*|c\w*|d\w*|f\w*|g\w*|j\w*|k\w*|l\w*|m\w*|n\w*|p\w*|q\w*|r\w*|s\w*|t\w*|v\w*|w\w*|z\w*)\b/gi, sev: "medium", kind: "grammar", msg: (x) => `Article agreement — should be “a ${x.split(/\s+/)[1]}”.`, fix: (x) => "a " + x.split(/\s+/)[1] },
     // Contextual word-choice errors: both words are spelled correctly.
@@ -254,10 +263,17 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
   ];
 
   GRAMMAR_RULES_COUNT = rules.length;
+  // Phonetic exceptions to the a/an regexes: the letter, not the spelling, picks
+  // the article — "a university" (yoo-), "a European", "a one-off", "an hour".
+  const ARTICLE_EXCEPTION = /^(univers|unif|union|unique|unit|united|university|useful|usable|user|usual|europ|one|once|hour|honest|honou?r|heir)/i;
   for (const r of rules) {
     r.re.lastIndex = 0;
     let mm: RegExpExecArray | null;
     while ((mm = r.re.exec(bodyText)) !== null) {
+      if (/^a\s+/i.test(mm[0]) || /^an\s+/i.test(mm[0])) {
+        const nextWord = mm[0].split(/\s+/)[1] ?? "";
+        if (ARTICLE_EXCEPTION.test(nextWord)) { if (mm.index === r.re.lastIndex) r.re.lastIndex++; continue; }
+      }
       add(r.kind, r.sev, r.msg(mm[0]), mm[0], r.fix(mm[0]), mm.index);
       if (mm.index === r.re.lastIndex) r.re.lastIndex++;
     }
@@ -303,15 +319,19 @@ function collectIssues(text: string, bodyText: string, dictionary: string[] = []
     variantFlags++;
   }
 
-  // Sentence-initial repetition (style)
+  // Sentence-initial repetition (style). Count each opener as the full first
+  // token (keeping contractions like “It's” distinct from the possessive“Its”/
+  // the pronoun “It”), and ignore openers that are just function words — a
+  // paragraph of short declarative sentences legitimately starts with “Its” or
+  // “The”, which is not a stylistic fault worth flagging.
   const sentences = splitSentences(bodyText);
   const starts = new Map<string, number>();
   for (const s of sentences) {
-    const w = s.split(" ")[0]?.toLowerCase().replace(/[^a-z]/g, "");
-    if (w) starts.set(w, (starts.get(w) ?? 0) + 1);
+    const raw = s.split(/\s+/)[0]?.toLowerCase().replace(/[^a-z']/g, "") ?? "";
+    if (raw.length > 2) starts.set(raw, (starts.get(raw) ?? 0) + 1);
   }
   for (const [w, c] of starts) {
-    if (c >= 3 && w.length > 2) {
+    if (c >= 3 && !STOPWORDS.has(w) && !w.includes("'")) {
       add("style", "medium", `“${w[0].toUpperCase() + w.slice(1)}” opens ${c} sentences — vary your openings.`, "", "", 0);
     }
   }
@@ -329,7 +349,6 @@ export function similarityOf(text: string): SimilarityResult {
   const active: string[] = [];
   for (const m of CORPUS) {
     const qTokens = wordTokens(m.quote);
-    const hits = qTokens.filter((t) => docSet.has(t)).length;
     // Require most content words of the quote to still be present.
     const contentHits = qTokens.filter((t) => !STOPWORDS.has(t) && docSet.has(t)).length;
     const contentTotal = qTokens.filter((t) => !STOPWORDS.has(t)).length;
@@ -355,12 +374,11 @@ function computeRisk(text: string, s: {
   firstPersonParas: number; paragraphs: number; transitionDensity: number;
   overusedCount: number; aiTellCount: number; uniformShare: number;
 }): RiskResult {
-  const { sentences, lens, cv, ttr, words } = s;
+  const { cv, ttr, words } = s;
   const burstiness = clamp((cv / 0.62) * 100, 0, 100);
 
   // Punctuation variety as a human signal
   const punctVariety = [";", ":", "—", "(", "?", "!"].filter((p) => text.includes(p)).length; // 0..6
-  const punctScore = clamp((punctVariety / 5) * 100, 0, 100);
 
   const connectiveOveruse = clamp((s.transitionDensity / 0.55) * 100, 0, 100); // high = AI-ish
   const humanSignals = clamp(
@@ -459,9 +477,16 @@ export function analyze(doc: string, mode: WritingModeLite = "general", dictiona
     : 0;
   const readingLevel = grade < 6 ? "Plain (grade ≤ 6)" : grade < 9 ? "General (grade 7–9)" : grade < 13 ? "Educated (grade 10–12)" : grade < 17 ? "Academic (undergraduate)" : "Specialist (postgraduate)";
 
-  // Passive
-  const bePart = /\b(?:am|is|are|was|were|be|been|being|should be|must be|could be)\s+(?:\w+ly\s+)?\w+(?:ed|en)\b/gi;
-  const passiveCount = (body.match(bePart) ?? []).length;
+  // Passive voice: be-verb + past participle. Exclude adjectival participles
+  // (“is based on”, “are interested in”) which are not true passive voice.
+  const ADJECTIVAL = new Set("based interested tired excited surprised worried concerned married related located situated pleased satisfied involved supposed used accustomed destined exposed committed dedicated devoted experienced qualified prepared ready inclined opposed restricted limited".split(" "));
+  const bePart = /\b(?:am|is|are|was|were|be|been|being|should be|must be|could be)\s+(?:\w+ly\s+)?(\w+(?:ed|en))\b/gi;
+  let passiveCount = 0;
+  for (const m of body.matchAll(bePart)) {
+    const part = (m[1] ?? "").toLowerCase();
+    if (ADJECTIVAL.has(part)) continue;
+    passiveCount++;
+  }
   const passivePct = sentences.length ? round1((passiveCount / sentences.length) * 100) : 0;
 
   // Windowed TTR
@@ -551,9 +576,34 @@ export function analyze(doc: string, mode: WritingModeLite = "general", dictiona
 
   let issues = collectIssues(doc, body, dictionary, dialect);
   const clarityIssues = collectClarity(body, sentences, cv, paragraphs, mode);
-  issues = issues.concat(clarityIssues);
+  const clarityDupes = new Set<string>();
+  issues = issues.concat(clarityIssues.filter((c) => {
+    // Clarity's duplicated-word check overlaps the grammar rule ("the the");
+    // report the same span once.
+    const key = `${c.index}:${c.match.toLowerCase()}`;
+    if (c.match && issues.some((i) => i.match.toLowerCase() === c.match.toLowerCase() && Math.abs(i.index - c.index) <= 4)) return false;
+    if (clarityDupes.has(key)) return false;
+    clarityDupes.add(key);
+    return true;
+  }));
   // Creative writing is allowed its contractions and informal texture.
   if (mode === "creative") issues = issues.filter((i) => i.kind !== "style");
+  // collectIssues copies the matched text (with the ellipsis added by ctx()) as
+  // the issue's `match`. That is not a substring of the document, so every
+  // locator (Editor marks, locate/fix, pasted clippings) failed to find it.
+  // Recover the exact source span inside the full document so the match is a
+  // locatable substring; the surrounding context keeps the ellipsis.
+  issues = issues.map((i) => {
+    if (!i.match) return i;
+    if (doc.indexOf(i.match, Math.max(0, i.index - 40)) !== -1) return i;
+    const core = i.match.replace(/^…+|…+$/g, "").replace(/\s+/g, " ").trim();
+    if (!core) return { ...i, match: "" };
+    const hit = doc.indexOf(core, Math.max(0, i.index - 40));
+    if (hit !== -1) return { ...i, match: doc.slice(hit, hit + core.length), index: hit };
+    // Context window overflowed the match (long sentences): drop the match so
+    // it cannot be turned into a bogus edit span; the issue stays reviewable.
+    return { ...i, match: "" };
+  });
   const similarity = similarityOf(doc);
 
   // Share of sentences that live inside locally uniform paragraphs — the
@@ -660,7 +710,11 @@ function collectClarity(body: string, sentences: string[], cv: number, paragraph
   };
 
   // Heavy nominalisation: "the X-tion of" where a verb would be stronger.
+  // Exclude lexical nouns that merely end in -tion/-ment and are not
+  // nominalisations of a verb (question, position, section, moment, government…).
+  const LEXICAL_NOUN_EXCLUDE = new Set("question question? position section attention mention function station edition condition option tradition fiction nation station portion vision occasion region mission dimension proportion connection collection direction action reaction production promotion provision situation variation definition generation regulation evaluation association organisation organization information examination investigation application organisation administration development statement government moment movement comment element document argument agreement equipment department treatment environment instrument measurement improvement employment management requirement assessment achievement commitment engagement judgement judgment implementation achievement".split(" "));
   for (const m of body.matchAll(/\bthe ([a-z]{4,}(?:tion|sion|ment)) of\b/g)) {
+    if (LEXICAL_NOUN_EXCLUDE.has(m[1])) continue;
     push("clarity", "low", `Heavy nominalisation ("the ${m[1]} of"). The verb form usually reads stronger and shorter.`, m[0], "", m.index ?? 0);
   }
   // Vague demonstrative openers.

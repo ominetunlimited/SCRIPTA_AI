@@ -78,23 +78,65 @@ function bases(word: string): string[] {
   const out: string[] = [word];
   const w = word.toLowerCase();
   const push = (b: string) => { if (b.length >= 3 && !out.includes(b)) out.push(b); };
+  // Consonant-doubling stems: submitted → submit, planned → plan, dropped → drop.
+  const undouble = (b: string) => {
+    if (b.length > 3 && b[b.length - 1] === b[b.length - 2] && /[bcdfghjklmnpqrstvwxz]/.test(b[b.length - 1])) push(b.slice(0, -1));
+  };
   if (w.endsWith("'s")) push(w.slice(0, -2));
   if (w.endsWith("ies") && w.length > 4) push(w.slice(0, -3) + "y");
   if (w.endsWith("sses")) push(w.slice(0, -2));
-  if (w.endsWith("ing")) { push(w.slice(0, -3)); push(w.slice(0, -3) + "e"); }
-  if (w.endsWith("ed")) { push(w.slice(0, -2)); push(w.slice(0, -1)); }
+  if (w.endsWith("ing")) { const b = w.slice(0, -3); push(b); push(b + "e"); undouble(b); }
+  if (w.endsWith("ed")) { const b = w.slice(0, -2); push(b); push(w.slice(0, -1)); undouble(b); }
   if (w.endsWith("es") && w.length > 3) push(w.slice(0, -2));
   if (w.endsWith("s") && !w.endsWith("ss")) push(w.slice(0, -1));
   if (w.endsWith("ly")) push(w.slice(0, -2));
-  if (w.endsWith("er")) { push(w.slice(0, -2)); push(w.slice(0, -1)); }
-  if (w.endsWith("est")) push(w.slice(0, -3));
+  if (w.endsWith("er")) { const b = w.slice(0, -2); push(b); push(w.slice(0, -1)); undouble(b); }
+  if (w.endsWith("est")) { const b = w.slice(0, -3); push(b); undouble(b); }
   if (w.endsWith("ness")) push(w.slice(0, -4));
   if (w.endsWith("ful")) push(w.slice(0, -3));
   if (w.endsWith("less")) push(w.slice(0, -4));
   if (w.endsWith("ation")) push(w.slice(0, -5) + "e");
   if (w.endsWith("ment")) push(w.slice(0, -4));
+  if (w.endsWith("ity")) push(w.slice(0, -3));
+  if (w.endsWith("ive")) push(w.slice(0, -3));
+  if (w.endsWith("ian") && w.length > 4) push(w.slice(0, -3) + "a");
+  if (w.endsWith("ians") && w.length > 5) push(w.slice(0, -4) + "a");
+  if (w.endsWith("ese") && w.length > 4) push(w.slice(0, -3));
   return out;
 }
+
+// One extra morphology step: lecturers → lecturer → lecture, researchers →
+// researcher → research, etc. Two levels cover almost all regular inflections.
+function basesDeep(word: string): string[] {
+  const first = bases(word);
+  const out = [...first];
+  for (const b of first) for (const c of bases(b)) if (!out.includes(c)) out.push(c);
+  return out;
+}
+
+// Common irregular inflections the suffix stripper cannot reach (became → become,
+// written → write, better → good …). Keeps real words out of the typo detector.
+const IRREGULAR: Record<string, string> = {
+  became: "become", began: "begin", begun: "begin", brought: "bring", bought: "buy",
+  built: "build", came: "come", caught: "catch", chose: "choose", did: "do",
+  done: "do", drew: "draw", driven: "drive", drove: "drive", eaten: "eat", ate: "eat",
+  fallen: "fall", fell: "fall", felt: "feel", fought: "fight", found: "find",
+  gave: "give", given: "give", went: "go", gone: "go", grew: "grow", grown: "grow",
+  had: "have", heard: "hear", held: "hold", hid: "hide", hidden: "hide",
+  kept: "keep", knew: "know", known: "know", laid: "lay", led: "lead",
+  left: "leave", lent: "lend", lost: "lose", made: "make", meant: "mean",
+  met: "meet", paid: "pay", ran: "run", rang: "ring", rose: "rise", risen: "rise",
+  said: "say", saw: "see", seen: "see", sold: "sell", sent: "send", shook: "shake",
+  shone: "shine", shot: "shoot", shown: "show", sang: "sing", sung: "sing",
+  sank: "sink", sat: "sit", slept: "sleep", spoke: "speak", spoken: "speak",
+  spent: "spend", stood: "stand", stole: "steal", stolen: "steal", stuck: "stick",
+  struck: "strike", swam: "swim", taken: "take", took: "take", taught: "teach",
+  told: "tell", thought: "think", threw: "throw", thrown: "throw", understood: "understand",
+  woke: "wake", worn: "wear", wore: "wear", won: "win", wrote: "write", written: "write",
+  children: "child", men: "man", women: "woman", people: "person", feet: "foot",
+  teeth: "tooth", mice: "mouse", geese: "goose", better: "good", best: "good",
+  worse: "bad", worst: "bad", less: "little", least: "little", more: "many", most: "many",
+};
 
 // ---------------------------------------------------------------------------
 // SCRIPTA Linguistic Core — layered lexical database.
@@ -229,11 +271,141 @@ russia china japan india korea indonesia thailand vietnam philippines malaysia s
 brazil argentina chile colombia peru egypt morocco algeria tunisia libya sudan somalia ethiopia
 `;
 
+// --- ordinary English word supply ---------------------------------------------
+// The curated blocks above are not exhaustive; the spell engine must not flag
+// genuine everyday English as "unfamiliar" just because a lemma is missing
+// (e.g. apple, became, fluency, frankly). This list closes those gaps without
+// weakening the typo detector, which still needs a close lexicon candidate.
+const EXTRA3 = `
+a an i aa aback aboard abroad absence absent absolute absorb abstract abuse absurd abundant accent accept access accident accompany account accustom ace ache acid acne acre act action active actor actress actual adapt add addict address adhesive adjust admiral adore adult advance adventure adverb advertise advice advise affair affect afford afraid after afternoon again against age agency agenda agent aggressive agree agreement ah ahead aid aim air aircraft airline airport aisle alarm album alcohol alert algebra alien alike alive all alley allow almost alone along aloud alphabet already also alter alternative although altitude aluminum always am amateur amaze ambition ambulance among amount amuse analysis anchor ancient angel anger angle angry animal ankle anniversary announce annoy annual another answer ant anxiety any anybody anymore anyone anything anyway anywhere apart apartment apology appeal appear appetite apple apply appointment appreciate approach approve april apron architect area arena argue arise arm armor army around arrange arrest arrive arrow art article artist as ash aside ask asleep aspect assault assert assess asset assign assist assume assure asthma athlete atlas atmosphere atom attach attack attempt attend attention attitude attorney attract auction audience august aunt author authority automatic autumn available average avoid awake award aware away awesome awful awkward
+baby bachelor back bacon badge badly bag bake balance balcony ball balloon ban banana band bandage bang bank bar barbecue bare barely bargain bark barn barrel barrier base baseball basement basic basket basketball bat batch bath battery battle bay beach bean bear beard beast beat beautiful beauty because become beef beer before beg begin behalf behave behavior behind being belief believe bell belong below belt bench bend beneath benefit berry beside besides best bet betray better between beyond bicycle bid big bike bill billion bind biology bird birth birthday biscuit bit bite bitter black blade blame blank blanket blast bleed blend bless blind blink block blood blow blue board boat body boil bomb bond bone bonus book boom boot border bore boring born borrow boss both bother bottle bottom bounce boundary bow bowl box boy brain branch brand brave bread break breakfast breast breath breathe brick bridge brief bright brilliant bring broad broken brother brown brush bubble bucket budget build bulb bull bullet bunch bundle burden burger burn burst bury bus bush business busy but butter button buy buzz
+cabin cabinet cable cactus cage cake calculate calendar call calm camel camera camp campaign campus can canal cancel cancer candidate candle candy cannon cap capable capacity cape capital captain capture car carbon card care career careful carpet carrot carry cart case cash cast castle casual cat catch category cattle cause cave ceiling celebrate cell center central century cereal certain chain chair chalk challenge chamber champion chance change channel chaos chapter character charge charity charm chart chase chat cheap cheat check cheek cheer cheese chef chemical chemistry chest chew chicken chief child childhood chin chip chocolate choice choose chop chorus church cigarette circle circuit circumstance cite citizen city civil claim clap clarify clash class classic classroom clean clear clerk clever click client cliff climate climb clinic clip clock close cloth clothes cloud clown club clue cluster coach coal coast coat code coffee coin cold collapse collar colleague collect college colony color column comb combine come comedy comfort comic command comment commerce commercial commit committee common communicate community company compare compete complain complete complex complicate component compose compound comprehensive compromise computer concede concentrate concept concern concert conclude concrete condition conduct conference confess confidence confirm conflict confuse congress connect conscious consensus consequence conservative consider consist consistent constant constitute construct consult consume contact contain contemporary content contest context continue contract contrast contribute control convention conversation convert convey convince cook cool cooperate cope copy core corn corner corporate correct correspond cost cottage cotton couch cough could council count country county couple courage course court cousin cover cow crack craft crash crazy cream create creature credit crew crime crisis criterion critic critical criticism criticize crop cross crowd crucial cruel crush cry crystal cube cultural culture cup curious current curriculum curtain curve cushion custom customer cut cycle
+ dad daily damage damp dance danger dare dark data database date daughter dawn day dead deadline deal dear death debate debt decade decide decimal decision deck declare decline decorate decrease dedicate deep deer defend defense define definite degree delay deliberate delicate delicious deliver demand democracy demonstrate dense dental deny depart department depend depict deploy deposit depression depth derive describe desert deserve design desire desk desperate despite dessert destroy detail detect determine develop device devote diabetes diagnose dialogue diamond diary dictionary die diet differ difficult dig digital dignity dilemma dinner dip diploma direct dirt dirty disability disagree disappear disappoint disaster discipline discount discover discuss disease disgust dish dismiss display distance distinct distinguish distribute district disturb dive diverse divide divine division divorce doctor document dog dollar domestic dominate donate door dose double doubt dough down downtown dozen draft drag drain drama dramatic draw drawer dream dress drift drill drink drive drop drought drug drum dry duck due dull dumb dump during dust duty dwarf dynamic
+ each eager ear early earn earth ease east easy eat echo ecology economy edge edit educate effect efficient effort egg eight either elbow elder elect electric element elephant elevator else elsewhere email embrace emerge emergency emotion emphasis employ empty enable enact encounter encourage end enemy energy enforce engage engine engineer enhance enjoy enormous enough enrich ensure enter entire entitle entrance entry envelope environment envy episode equal equip equity era erase error escape especially essay essence essential establish estate estimate eternal ethics ethnic evaluate even evening event ever every evidence evil evolve exact examine example exceed excellent except exchange excite exclude excuse execute exercise exhaust exhibit exist exit expand expect expense experience experiment expert explain explore export expose express extend extent external extra extreme eye
+ fabric face facility fact factor faculty fade fail faint fair faith fall false fame familiar family famous fan fancy fantasy far fare farm fashion fast fat fatal father fault favor favorite fear feast feather feature federal fee feed feel fellow female fence festival fetch fever few fiber fiction field fierce fifth fifty fight figure file fill film filter final finance find fine finger finish fire firm first fish fist fit five fix flag flame flash flat flavor flee flesh flight float flood floor flour flow flower fluid flush fly focus fold folk follow food fool foot football force forest forever forget forgive fork form formal format former formula fortune forum forward fossil foster found fountain four frame framework fraud free freedom freeze frequent fresh friend frog from front frost fruit fuel fulfill full fun function fund funny fur furniture future
+ gain galaxy gallery game gang gap garage garden garlic gas gate gather gauge gear gender gene general generate generous genetic genius gentle genuine geography gesture giant gift girl give glad glance glass globe glory glove glow glue goal goat gold golf good goose govern grade gradual graduate grain grand grant grape graph grasp grass grateful grave gravity gray great greedy green greet grid grief grill grin grip grocery ground group grow guarantee guard guess guest guide guilt guitar gun guy gym
+ habit habitat hair half hall halt hammer hand handle handsome hang happen happy harbor hard harm harmony harsh harvest hat hate haul have hawk hay hazard head headline heal health healthy heap hear heart heat heaven heavy hedge heel height helicopter hello helmet help hence herb herd here heritage hero hesitate hide high highway hike hill hint hip hire history hit hobby hold hole holiday hollow holy home honest honey honor hook hope horizon hormone horn horror horse hospital host hot hotel hour house household however hug huge human humble humor hundred hunger hunt hurricane hurry hurt husband hypothesis
+ ice icon ideal identical identify identity ideology idle ignore ill illegal illness illustrate image imagine imitate immediate immense immigrant immune impact imply import impose impress improve impulse incentive inch incident include income increase incredible indeed independence index indicate individual induce industry infant infect inflation influence inform ingredient inherit initial initiative injure injury inner innocent innovation input inquiry insect insert inside insight insist inspect inspire install instance instant instead institute instruct instrument insurance intact integrate integrity intellect intense intention interact interest interior internal interpret interrupt interval interview into introduce invade invest investigate invite involve iron island isolate issue item ivory
+ jacket jail jam january jar jaw jazz jeans jelly jewel job join joint joke journal journey joy judge juice july jump junction june jungle junior jury just justice justify juvenile
+ keen keep kettle key keyboard kick kid kidney kill kilogram kind king kiss kitchen knee knife knock knot know knowledge lab label labor lack ladder lady lake lamb lamp land landscape lane language lap laptop large laser last late laugh launch laundry law lawn lawsuit lay layer lazy lead leaf league lean leap learn lease least leather leave lecture left leg legacy legal legend legislation legitimate lemon lend length lens less lesson let letter level library license lid lie life lifestyle lift light like likely limb limit line link lion lip liquid list listen literally literary literature little live liver load loan lobby local locate lock logic lonely long look loose lord lose loss lost lot loud lounge love lovely low loyal luck lunch lung luxury
+ machine mad magazine magic magnet mail main maintain major make male mall man manage mandate manner manual manufacture many map march margin marine mark market marriage marry mask mass massive master match mate material math matter mature maximum maybe mayor meal mean measure meat mechanic medal media medical medicine medium meet melody melt member memory mental mention menu mercy mere merge merit mess message metal meter method middle midnight might mild mile military milk million mind mine mineral minimal minimum minister minor minute miracle mirror miss missile mission mistake mix mixture mobile mode model moderate modern modest modify mom moment money monitor month mood moon moral more morning mortgage most mother motion motivate motor mount mountain mouse mouth move movie much mud multiple murder muscle museum mushroom music must mutual mystery myth
+ nail naked name narrative narrow nation native natural nature navy near neat necessary neck need negative neglect negotiate neighbor neither nerve nervous nest net network neutral never nevertheless new news newspaper next nice night noble nobody nod noise nomination none nonetheless noon nor norm normal north nose not note nothing notice notion novel november now nowhere nuclear number numerous nurse nut
+ oak obey object objective obligation observe obstacle obtain obvious occasion occupy occur ocean october odd offense offer office officer official often oil okay old olive olympic omit once onion online only onto open opera operate opinion opponent opportunity oppose opposite optimistic option orange orbit orchard order ordinary organ organize orient origin original other ought ounce our outcome outdoor outline output outside oven over overall overcome overlap overlook overturn owe own owner oxygen oyster
+ pace pack package pact page pain paint pair palace pale palm pan panel panic pants paper parade parent park part participate particular partner party pass passage passenger passion passport past pasta patch path patience patient pattern pause pave pay peace peak peanut pear peasant peculiar pedal peer penalty pencil pension people pepper per percent perfect perform perfume perhaps period permanent permit person personal persuade pet phase phenomenon philosophy phone photo phrase physical physician piano pick picture pie piece pig pile pilot pin pine pink pipe pitch place plain plan plane planet plant plastic plate platform play pleasant please pleasure plenty plot plus pocket poem poet point pole police policy polish polite political poll pollution pool poor popular population porch port portion portrait pose position positive possess possibility possible post pot potato potential pound pour poverty powder power practice praise pray predict prefer pregnancy pregnant prepare presence present preserve president press pressure pretend pretty prevent previous prey price pride primary prime prince principle print prior priority prison privacy private prize probable problem procedure proceed process produce product professor profile profit program progress project promise promote prompt proof proper property proportion propose prospect protect protein protest proud prove provide province public publish pull pulse pump punch punish pupil purchase pure purple purpose purse push put puzzle
+ qualify quality quarter queen query quest question queue quick quiet quit quite quote
+ race rack radar radiation radical radio rage rail rain raise rally random range rank rapid rare rate rather ratio raw reach react read ready real reality realize rear reason rebel recall receive recent recipe recognize recommend record recover red reduce refer reflect reform refuse regard regime region register regret regular regulate reinforce reject relate relative relax release relevant reliable relief religion rely remain remark remedy remember remind remote remove render renew rent repair repeat replace reply report represent republic reputation request require rescue research resemble reserve resident resist resolve resource respect respond response responsibility rest restaurant restore restrict result retain retire retreat return reveal revenue reverse review revise reward rice rich rid ride rifle right rigid ring rise risk ritual rival river road roast robot rock rocket rod role roll romantic roof room root rope rose rotate rough round route routine row royal rub rubber rude rug rule run rural rush rust
+ sack sacred sacrifice sad safe safety sail sake salad salary sale salt same sample sanction sand satellite satisfy saturday sauce sausage save say scale scandal scare scenario scene schedule scheme scholar school science scissors scope score scout scratch scream screen script sea search season seat second secret secretary section sector secure seed seek seem segment seize select self sell senate send senior sense sentence separate september sequence series serious servant serve session set settle seven several severe sew shade shadow shake shall shame shape share shark sharp shed sheep sheer sheet shelf shell shelter shift shine ship shirt shock shoe shoot shop shore short shoulder shout show shower shut shy sick side sigh sight sign signal significant silence silent silk silly silver similar simple simulate since sincere sing single sink sir sister sit site situation six size skate sketch ski skill skin skirt sky slave sleep slice slide slight slim slip slow small smart smell smile smoke smooth snake snap snow so soap social society sock soft software soil solar soldier sole solid solution solve some somebody somehow someone something sometime sometimes somewhat somewhere son song soon sophisticated sorry sort soul sound soup source south space spare speak special species specific speech speed spell spend sphere spice spider spin spirit split spoil sponsor spoon sport spot spray spread spring square squeeze stable staff stage stair stake stamp stand standard star stare start state statement station statistics statue status stay steady steal steam steel steep steer stem step stick stiff still stimulate stir stock stomach stone stop storage store storm story stove straight strain strange stranger strategy straw stream street strength stress stretch strict strike string strip stroke strong structure struggle student studio study stuff stupid style subject submit substance substitute succeed success such sudden suffer sugar suggest suit summer summit sun sunday supermarket supply support suppose supreme sure surface surgery surprise surround survey survive suspect sustain swallow swear sweat sweep sweet swim swing switch symbol symptom system
+ table tablet tackle tag tail take tale talent talk tall tank tap tape target task taste tax tea teach team tear technical technique technology teenager telephone telescope television tell temper temple temporary tempt ten tenant tend tendency tender tennis tension tent term terrible territory terror test text than thank that the theater theft their them theme themselves then theory therapy there therefore these they thick thief thin thing think third thirst this thorough those though thought thousand thread threat three throat through throw thumb thunder thus ticket tide tie tiger tight tile till timber time tiny tip tire tired tissue title toast tobacco today toe together toilet token tomato tomorrow tone tongue tonight too tool tooth top topic torch total touch tough tour tourist tournament toward towel tower town toy trace track trade tradition traffic tragedy trail train trait transaction transfer transform transition translate transmit transport trap travel treasure treat treaty tree trend trial tribe trick trigger trip triumph troop trouble truck true truly trust truth try tube tuesday tuition tune tunnel turn twelve twenty twice twin two type typical
+ ugly ultimate umbrella unable uncle under undergo undergraduate underground understand undertake underwear undo unemployed unexpected unfair unfold unhappy uniform union unique unit unite universe university unknown unless unlike unlikely unload unlock until unusual unveil update upgrade uphold upload upon upper upset urban urge urgent usage use useful useless user usual usually utility utilize
+ vacation vacuum vague valid valley valuable value van vanish variable variation variety various vary vast vegetable vehicle veil vein venture venue verb verdict verify version versus vertical very vessel veteran via vice victim victory video view village violate violence violent virtual virtue virus visible vision visit visitor visual vital vitamin vivid vocabulary voice void volcano volume volunteer vote voyage vulnerable
+ wage wagon waist wait wake walk wall wallet wander want war ward warm warn warrant wash waste watch water wave wax way weak wealth weapon wear weather weave wedding wednesday weed week weekend weekly weigh weight weird welcome welfare well west western wet whale what whatever wheel when whenever where whereas whether which while whip whisper whistle white who whole whom whose why wide widely widow width wife wild wildlife will willing win wind window wine wing winner winter wipe wire wisdom wise wish witness woman wonder wood wooden wool word work world worm worry worse worship worst worth wrap wrist write wrong
+ yard yeah year yellow yesterday yet yield you young your youth zone zoo `;
+
+// Second everyday-English pass: words missed by EXTRA3 and the curated blocks,
+// plus academic plurals / derivations that real prose contains constantly.
+const EXTRA4 = `
+abandon abandoned abandoning abandonment abandonments abbreviated abbreviate abbreviation
+non prose begins begun lecturer lecturers lecture lectureship
+academic academics academia academician accuracy accuracies accurate
+indicated indicates indicating indentation indicated
+practised practising practised practices practising practitioners practitioner
+cited citing cited cites citation citations recited recites reciting
+relied rely relies relying trivial trivially proceedings proceeding fluency fluent fluently
+measurable measurement inconclusive conclusively probabilistic probability probabilities
+stitched stitching stitch frankly frankness dial dials verification verify verified
+communicative communication communications communicated communicates
+verifying therapist therapy therapist apparatus phenomena variability variable variables
+governmental managerial communicatively hypotheses crisis crises matrix matrices stimuli
+stimulus curricula curriculum datum data bacterium bacteria appendices appendix formulae
+formula forensic forensics stylometry stylometric plagiarism plagiarise plagiarised
+plagiarising detection detector detectors detection's accountability accountable
+accountability accessibility accessible accreditation accredited accreditation
+accurately accuracy accurate adequacy adequate adequately adjust adjustment adjustments
+administrative administration administrations administrator administrators advocacy
+advocate advocates advocated advocating aesthetic aesthetics affiliation affiliations
+algorithmic alignment allocations allocation allocate allocated allocating ambiguity
+ambiguous amend amended amending amendment analysis analytical analytics annotation
+annotated annotations anonymity anonymous antenna antennae anticipate anticipated
+anticipating anticipation apparent apparently appellate applicability applicable applicant
+applicants application applications appointed appointment appointments appraisal appraisals
+appreciate appreciated appreciates appreciating appreciation approach approaches
+approached approaching appropriate appropriately appropriateness approval approvals approve
+approved approves approving approximate approximately approximation arbitrary arbitration
+architecture architectures archive archived archives archiving arguably argument arguments
+argumentative arise arises arising arithmetic articulate articulated articulation
+artificial artificially aspect aspects assemblage assemble assembled assembly assert
+asserted asserting assertion assertions assess assessed assesses assessing assessment
+assessments asset assets assignment assignments assist assistance assistant assistants
+assisted assisting associate associated associates associating association associations
+assume assumed assumes assuming assumption assumptions assurance assure assured assures
+assuming asymmetric asynchronous attain attained attaining attainment attempt attempted
+attempting attempts attribute attributed attributes attributing attribution auditable
+audit audited auditing auditor auditors augment augmented authenticating authentication
+authenticity authored authoring authorship authorities authority authorize authorized
+authorizing automated automation autonomous autonomy availability available
+benchmark benchmarked benchmarking benchmarks benefit benefited benefiting benefits
+bias biased biases biographical biography biological biology boundary boundaries
+bureaucracy bureaucratic calculation calculations calculator calibrate calibrated
+calibration campaign campaigns capability capabilities capable capacity capital
+categorisation categorise categorised categorising categorization categorize categorized
+causal causality caution cautious ceiling certainty certification certified certify
+challenge challenged challenges challenging characteristic characteristics characterise
+characterised characterising characterisation characterizations chronology citation
+citations cite cited cites citing citizen citizens civic civil clarification clarified
+classify classified classifies classifying classification classifications clause clauses
+coherence coherent cohesion cohesive collaborate collaborated collaboration collaborative
+colleague colleagues collective collectively collection collections colonial colonisation
+combination combinations combine combined combining commentary commentator commentators
+commerce commercial commercially commission commissioned commissioner commissioners
+commit commitment commitments committed committing committee committees commodity
+communicate communicated communicates communicating communication communications
+communities community comparative comparatively compare compared compares comparing
+comparison comparisons compatibility compatible compensate compensation compete competed
+competence competency competent competition competitive competitor competitors compile
+compiled compiling complain complaint complaints complement complementary complete
+completed completely completeness completion complex complexity compliance complicate
+complicated complies comply component components composite composition comprehensive
+comprise comprised comprises comprising compromise compromises computer computers
+conceive conceived concentrate concentrated concentration concept concepts conception
+conceptual concern concerned concerns conclude concluded concludes concluding conclusion
+conclusions concrete concurrent concurrently conduct conducted conducting condition
+conditional conditions conduct conference conferences confess confidence confident
+configuration configurations confine confined confirm confirmation confirmed confirming
+conflict conflicts conform conformity confront confrontational confuse confused confusion
+congress conjunction connect connected connecting connection connections connotation
+consecutive consensus consent consequence consequences consequent consequently
+conservative conserve considerable considerably consideration considerations considered
+considers consistent consistently consolidate consolidated consolidation constitute
+constituted constitutes constituting constitution constitutional constrain constrained
+constraint constraints construct constructed constructing construction constructive
+consult consultant consultants consultation consultations consult consume consumed consumer
+consumers consuming consumption contact contacts contemporary contend contended
+content contents contest contested context contexts contextual continent continue
+continued continues continuing continuity continuous continuously contract contracted
+contracting contraction contractions contractor contractors contradiction contradictory
+contrary contrast contrasted contrasting contribute contributed contributes contributing
+contribution contributions control controlled controller controllers controlling controversy
+controversial converge convergence conversation conversations convert converted convertible
+convey conveyed conveys conveyancing convict conviction convince convinced convincing
+cooperate cooperation cooperative coordinate coordinated coordinates coordination cope
+copyright copyrights core cores corporate corporation corporations correlate correlated
+correlation correlations correspond corresponded correspondence corresponding
+corroborate corroborated corroborating corroboration corrupt corruption counsel
+counselling counter counterargument counterarguments counterpart counterparts countless
+coverage credible credit creditor creditors criteria criterion critic critical critically
+criticism criticisms criticize criticized critique critiques crucial crucially
+cultivate cultural culturally culture cultures cumulative curate curated curation
+currency current currently curriculum custom customary customer customers cyber cyberspace
+`;
+
 let _full: Set<string> | null = null;
 export function fullLexicon(): Set<string> {
   if (_full) return _full;
   const s = new Set<string>(CORE_VOCAB);
-  for (const block of [COMMON_BASE, EN_GB, EN_US, DOMAIN, NAMES]) {
+  // Single-letter function words ("a", "i") are real vocabulary even though they
+  // are below the two-character filter used for the other layers.
+  s.add("a"); s.add("i");
+  for (const block of [COMMON_BASE, EN_GB, EN_US, DOMAIN, NAMES, EXTRA3, EXTRA4]) {
     for (const w of block.split(/\s+/)) if (w.length > 1) s.add(w.toLowerCase());
   }
   _full = s;
@@ -244,7 +416,9 @@ export function isLexiconWord(w: string): boolean {
   const lw = w.toLowerCase();
   const full = fullLexicon();
   if (full.has(lw)) return true;
-  for (const b of bases(lw)) if (full.has(b)) return true;
+  // Saw → see, became → become … irregular inflections of real words.
+  if (IRREGULAR[lw] && full.has(IRREGULAR[lw])) return true;
+  for (const b of basesDeep(lw)) if (full.has(b)) return true;
   return false;
 }
 
@@ -305,9 +479,9 @@ export type TokenCategory =
   | "known" | "user-approved" | "proper-noun" | "technical-term" | "local-word"
   | "typo" | "unfamiliar";
 
-// Standard English contractions. Their stems ("don", "isn", "couldn"…) are not
-// dictionary words, so they must be recognised as whole forms — otherwise every
-// contraction would be flagged as an unknown word.
+// Recognised English contractions. Their stems ("don", "doesn", "couldn"…) are
+// not dictionary words, so they must be recognised as whole forms — otherwise
+// every contraction would be flagged as an unknown word.
 const CONTRACTIONS = new Set(
   ("can't cannot don't doesn't didn't isn't aren't wasn't weren't hasn't haven't hadn't " +
    "won't wouldn't couldn't shouldn't mustn't needn't mightn't shan't " +
@@ -396,7 +570,9 @@ export function classifyToken(
   // Not in any layer. Decide: typo vs unfamiliar. Suggestions are re-ranked
   // against the grammatical slot so the environment decides between "user",
   // "use" and "us" rather than raw edit distance alone.
-  let suggestions = suggestFor(raw, 6, opts.dialect ?? "british");
+  // Drop any suggestion identical to the token itself (a word not in the
+  // lexicon that only matches via its base form) — that is not a correction.
+  let suggestions = suggestFor(raw, 6, opts.dialect ?? "british").filter((s) => s.toLowerCase() !== w);
   let slotNote = "";
   if (opts.context) {
     const { slot, clue } = slotAt(opts.context);
@@ -407,9 +583,21 @@ export function classifyToken(
   const startsCapital = /^[A-Z]/.test(original);
   const hasClose = best !== "" && damerau(w, best, 2) <= (w.length <= 5 ? 1 : 2);
 
+  // A capitalised word is a name or a sentence-initial word — never a typo:
+  // real typos are written lower-case ("teh", "recieve"). Treat the word as a
+  // proper noun and leave it untouched.
+  if (startsCapital) {
+    return {
+      category: "proper-noun",
+      confidence: 0.85,
+      suggestions: [],
+      replacement: "",
+      why: `“${raw}” is capitalised, so it is read as a proper noun or name and left untouched.`,
+    };
+  }
+
   if (hasClose) {
     const dist = damerau(w, best, 2);
-    // High confidence for short words at distance 1, or any word at distance 1 with a single suggestion cluster.
     const confidence = dist === 1 ? (w.length <= 6 ? 0.97 : 0.9) : 0.72;
     const replacement = startsCapital ? best[0].toUpperCase() + best.slice(1) : best;
     return {
@@ -538,12 +726,25 @@ export function collectSpelling(
     if (token.toUpperCase() === token || /[a-z][A-Z]|[A-Z][a-z]+[A-Z]/.test(token)) continue;
     const w = token.toLowerCase().replace(/’/g, "'");
     // Quoted material and identifier fragments (DOIs, URLs, version strings) are protected.
+    // Note: only an opening “ / ‘ / " protects a token — a trailing apostrophe (possessive,
+    // closing quote) or an unclosed parenthesis must not shield the word.
     const before = text[idx - 1];
-    if (before === "“" || before === '"' || before === "'" || before === "‘" || before === "(") continue;
+    if (before === "“" || before === "'" || before === "‘" || before === "(" || before === "\u201c") continue;
+    if (before === '"' && !/["”]/.test(text[idx + token.length] ?? "")) continue;
+    // Plural possessive: authors’ → judge the stem (authors) not the trailing apostrophe.
+    if (token.endsWith("'s")) {
+      const stem = w.slice(0, -2);
+      if (isLexiconWord(stem) || CONTRACTIONS.has(w)) continue;
+    }
     if (before === "/" || (before !== undefined && /\d/.test(before))) continue;
-    // Contractions: judge only the head ("doesn" in doesn't).
+    // Standard contractions are whole-form vocabulary (don't, wouldn't, it's …);
+    // only flag them when the full form is not recognised, so the head stem is
+    // never sent through the typo detector ("doesn" → "does" would be wrong).
     if (token.includes("'") || token.includes("’")) {
-      const head = w.split("'")[0];
+      const normalized = w.replace(/’/g, "'");
+      if (CONTRACTIONS.has(normalized)) continue;
+      if (/’(s|t|re|ve|ll|d|m)\b/.test(token.toLowerCase())) continue;
+      const head = normalized.split("'")[0];
       if (head.length < 3 || isLexiconWord(head)) continue;
     }
 
@@ -567,6 +768,9 @@ export function collectSpelling(
     while (sEnd < text.length && !/[.!?\n]/.test(text[sEnd])) sEnd++;
     const sentence = text.slice(sStart, sEnd);
     const a = classifyToken(token, { userDict, properNouns, dialect, original: token, context: { sentence, start: idx - sStart } });
+    // Drop any suggestion identical to the token itself (returned because the
+    // word is not in the lexicon, only its base form) — that is not a fix.
+    const suggestions = a.suggestions.filter((s) => s.toLowerCase() !== w);
     if (a.category === "known" || a.category === "user-approved" || a.category === "proper-noun" || a.category === "technical-term" || a.category === "local-word") continue;
     if (a.category === "unfamiliar") {
       // Soft signal only — never presented as a definite error, never auto-fixed.
@@ -574,7 +778,7 @@ export function collectSpelling(
       continue;
     }
     // typo
-    hits.push({ index: idx, match: token, replacement: a.replacement, alternatives: a.suggestions.slice(1), category: "typo", confidence: a.confidence, why: a.why });
+    hits.push({ index: idx, match: token, replacement: a.replacement, alternatives: suggestions.slice(1), category: "typo", confidence: a.confidence, why: a.why });
   }
   return hits;
 }

@@ -185,7 +185,12 @@ export function analyzeDeepLinguistics(text: string): DeepLinguisticsReport {
     if (/,\s+(however|therefore|moreover|furthermore|consequently|nevertheless)\b/i.test(s)) {
       commaSplices.push(s);
     }
-    if (/\b(is|are|was|were|been|being)\s+[a-z]+(?:ed|en|wn|nt)\b/i.test(s)) passiveCount++;
+    if (/\b(is|are|was|were|been|being)\s+(?:\w+ly\s+)?[a-z]+(?:ed|en|wn|nt)\b/i.test(s)) {
+      // Exclude adjectival participles used predicatively ("is interested", "was based on").
+      const pm = s.match(/\b(is|are|was|were|been|being)\s+(?:\w+ly\s+)?([a-z]+(?:ed|en|wn|nt))\b/i);
+      const part = (pm?.[2] ?? "").toLowerCase();
+      if (!/^(based|interested|tired|excited|surprised|worried|concerned|married|related|located|situated|pleased|satisfied|involved|supposed|used|accustomed|destined|exposed|committed|dedicated|devoted|experienced|qualified|prepared|ready|inclined|opposed|restricted|limited|concerned)$/.test(part)) passiveCount++;
+    }
   }
 
   const nominalizations = [...new Set((text.match(NOMINAL_RE) ?? []).map((w) => w.toLowerCase()))].slice(0, 14);

@@ -42,7 +42,7 @@ export default function Originality({ app }: { app: AppCtx }) {
   const runLiveVerification = async () => {
     if (scanning) return;
     setScanning(true);
-    setProgress("Fingerprinting distinctive passages…");
+    setProgress(app.online ? "Fingerprinting distinctive passages…" : "Running offline workspace self-check…");
     app.log("engine", "Live plagiarism verification started (OpenAlex · CrossRef · Wikipedia · Workspace)");
     try {
       const res = await verifyPlagiarismLive(
@@ -53,8 +53,13 @@ export default function Originality({ app }: { app: AppCtx }) {
         (label) => setProgress(label),
       );
       setReport(res);
-      app.log("engine", `Live plagiarism scan complete: ${res.matches.length} verified source match(es)`);
-      app.toast(`Verified ${res.checkedPassages} passage(s) across ${res.sourcesQueried.length} source index(es)`);
+      app.log("engine", `Plagiarism scan complete: ${res.matches.length} verified source match(es)`);
+      app.toast(
+        app.online
+          ? `Verified ${res.checkedPassages} passage(s) across ${res.sourcesQueried.length} source index(es)`
+          : `Offline: checked ${res.matches.length} workspace self-match(es) — reconnect for live indexes`,
+        app.online ? "ok" : "warn",
+      );
     } catch {
       app.toast("Live verification interrupted — local results kept.", "warn");
     } finally {

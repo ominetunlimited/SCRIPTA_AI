@@ -127,38 +127,42 @@ export default function Editor({ app }: { app: AppCtx }) {
   };
 
   // ---- batch auto fix -------------------------------------------------------
-  const runAutoFix = () => {
-    let doc = app.doc;
-    const before = doc;
+  // Resolve every span against the original document first, then apply the
+  // edits back-to-front by offset so earlier replacements cannot shift the
+  // positions of later ones (the old loop re-searched with stale indices).
+  const applyBatch = (list: Issue[]): { after: string; applied: number } => {
+    const before = app.doc;
+    const spans = list
+      .map((i) => {
+        if (!i.match) return null;
+        const idx = before.indexOf(i.match, Math.max(0, i.index - 30));
+        return idx === -1 ? null : { start: idx, end: idx + i.match.length, replacement: i.replacement };
+      })
+      .filter((x): x is { start: number; end: number; replacement: string } => x !== null)
+      .sort((a, b) => b.start - a.start);
+    let doc = before;
     let applied = 0;
-    const sorted = [...autoFixable].sort((x, y) =>
-      doc.indexOf(y.match, Math.max(0, y.index - 30)) - doc.indexOf(x.match, Math.max(0, x.index - 30)));
-    for (const i of sorted) {
-      const idx = doc.indexOf(i.match, Math.max(0, i.index - 30));
-      if (idx === -1 || !i.match) continue;
-      doc = doc.slice(0, idx) + i.replacement + doc.slice(idx + i.match.length);
+    let lastStart = Infinity;
+    for (const sp of spans) {
+      if (sp.end > lastStart) continue; // overlapping span already covered
+      doc = doc.slice(0, sp.start) + sp.replacement + doc.slice(sp.end);
+      lastStart = sp.start;
       applied++;
     }
+    return { after: doc, applied };
+  };
+  const runAutoFix = () => {
+    const { after: doc, applied } = applyBatch(autoFixable);
     if (!applied) { app.toast("Nothing auto-fixable found.", "warn"); return; }
-    app.recordChange({ engine: "writing", operation: "Auto fix (" + applied + " corrections)", reason: "High-confidence batch repair", before, after: doc });
+    app.recordChange({ engine: "writing", operation: "Auto fix (" + applied + " corrections)", reason: "High-confidence batch repair", before: app.doc, after: doc });
     commit(doc, "Auto-fixed " + applied + " issues");
     app.toast(applied + " issues corrected.");
     setConfirmAuto(false);
   };
   const runSafeFix = () => {
-    let doc = app.doc;
-    const before = doc;
-    let applied = 0;
-    const sorted = [...safeFixable].sort((x, y) =>
-      doc.indexOf(y.match, Math.max(0, y.index - 30)) - doc.indexOf(x.match, Math.max(0, x.index - 30)));
-    for (const i of sorted) {
-      const idx = doc.indexOf(i.match, Math.max(0, i.index - 30));
-      if (idx === -1 || !i.match) continue;
-      doc = doc.slice(0, idx) + i.replacement + doc.slice(idx + i.match.length);
-      applied++;
-    }
+    const { after: doc, applied } = applyBatch(safeFixable);
     if (!applied) { app.toast("No high-confidence fixes available.", "warn"); return; }
-    app.recordChange({ engine: "writing", operation: "Safe fix (" + applied + " corrections)", reason: "Spelling and punctuation only", before, after: doc });
+    app.recordChange({ engine: "writing", operation: "Safe fix (" + applied + " corrections)", reason: "Spelling and punctuation only", before: app.doc, after: doc });
     commit(doc, "Safe-fixed " + applied + " issues");
     app.toast(applied + " safe corrections applied.");
   };

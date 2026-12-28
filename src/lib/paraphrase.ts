@@ -61,13 +61,30 @@ const STRONGER: Record<string, string> = {
   "big problem": "serious problem", "hard question": "difficult question",
 };
 
+// Discourse connectives (also, so, but, however, moreover…) only work as
+// sentence openers. Swapping them mid-clause produces malformed prose
+// ("have moreover examined"), so a connective candidate is only allowed at the
+// start of a sentence or right after a comma/semicolon.
+const DISCOURSE_ONLY = new Set([
+  "also", "so", "but", "however", "yet", "moreover", "additionally", "therefore",
+  "consequently", "furthermore", "nevertheless", "hence", "thus", "still",
+  "approximately", "about", "roughly",
+]);
+
 function swapLexicon(sentence: string, bank: Record<string, string[]>, seed: number): string {
   let out = sentence;
   const keys = Object.keys(bank).sort((a, b) => b.length - a.length);
   for (const k of keys) {
     const re = new RegExp("\\b" + k.replace(/ /g, "\\s+") + "\\b", "gi");
-    out = out.replace(re, (match, offset: number) => {
+    out = out.replace(re, (match: string, offset: number) => {
       const opts = bank[k];
+      // Connectives are only swapped at the head of the sentence/clause.
+      if (DISCOURSE_ONLY.has(k.toLowerCase())) {
+        const before = out.slice(0, offset).replace(/\s+$/, "");
+        if (before !== "" && !/[,;:]$/.test(before)) return match;
+        const lead = opts.find((o) => /^(however|moreover|additionally|therefore|consequently|furthermore|nevertheless|yet|still|but)/i.test(o)) ?? opts[0];
+        return /^[A-Z]/.test(match) ? lead[0].toUpperCase() + lead.slice(1) : lead;
+      }
       const pick = opts[(seed + Math.floor(offset / 7)) % opts.length];
       return match[0] === match[0].toUpperCase() && /[A-Z]/.test(match[0])
         ? pick[0].toUpperCase() + pick.slice(1)
@@ -88,7 +105,10 @@ function stripFillers(sentence: string): string {
   for (const f of FILLERS) {
     out = out.replace(new RegExp("\\b" + f.replace(/ /g, "\\s+") + "\\b\\s*,?\\s*", "gi"), "");
   }
-  out = out.replace(/\b(basically|essentially|clearly|obviously|simply|just|really|very|actually|literally)\s+/gi, "");
+  // Only pure discourse padding is removed here. Intensifiers such as “very”,
+  // “really” or “just” can carry the claim's weight (“very important”); they
+  // are handled by the phrase-level STRONGER map in creative/literary modes.
+  out = out.replace(/\b(basically|essentially|actually|literally|obviously)\s+/gi, "");
   return out.replace(/\s{2,}/g, " ").replace(/^[\s,]+/, "").replace(/^\w/, (c) => c.toUpperCase());
 }
 
@@ -110,134 +130,150 @@ export function splitLong(sentence: string, maxLen: number): string[] {
   return [first, second];
 }
 
+// Transform a single sentence. Returns the replacement text (possibly several
+// sentences joined by a space) and whether it absorbed the following sentence.
+// `allowMerge` is false when the caller needs a strict 1:1 sentence alignment
+// (the structured rewrite studio), so no sentence is ever duplicated or lost.
+function rewriteOne(
+  sentence: string,
+  mode: RewriteMode,
+  seed: number,
+  i: number,
+  next: string | undefined,
+  allowMerge: boolean,
+): { text: string; consumedNext: boolean } {
+  let s = sentence;
+  let consumedNext = false;
+  switch (mode) {
+    case "standard":
+      s = stripFillers(s);
+      s = swapLexicon(s, i % 2 ? SYN_FORMAL : SYN_PLAIN, seed + i);
+      break;
+    case "expanded": {
+      s = applyPairs(s, EXPANSIONS);
+      s = swapLexicon(s, SYN_FORMAL, seed + i);
+      // Elaborate the connective, never the claim.
+      s = s.replace(/^([A-Z][a-z]+), /, (m) => m);
+      if (i > 0 && !/^(however|moreover|therefore|consequently|furthermore|in addition)/i.test(s) && s.split(" ").length < 24 && (seed + i) % 3 === 0) {
+        s = "In other words, " + s.replace(/^(\w)/, (c) => c.toLowerCase());
+      }
+      break;
+    }
+    case "academic":
+      s = applyPairs(s, EXPANSIONS);
+      s = swapLexicon(s, SYN_FORMAL, seed + i);
+      break;
+    case "professional":
+      s = stripFillers(s);
+      s = swapLexicon(s, SYN_FORMAL, seed + i + 1);
+      break;
+    case "natural": {
+      s = s.replace(/\s—\s/g, ", ").replace(/—/g, ", ");
+      s = applyPairs(s, CONTRACTIONS);
+      s = swapLexicon(s, SYN_PLAIN, seed + i);
+      const parts = splitLong(s, 26);
+      // Re-join some short sentences to vary rhythm deliberately (document-level
+      // rewriting only — alignment mode keeps one change per source sentence).
+      if (allowMerge && parts.length === 1 && next !== undefined && s.split(" ").length < 9) {
+        s = s.replace(/\.$/, ", and") + " " + next.replace(/^\w/, (c) => c.toLowerCase());
+        consumedNext = true;
+      } else {
+        s = parts.join(" ");
+      }
+      break;
+    }
+    case "concise":
+      s = stripFillers(s);
+      s = s.replace(/\bthat is\b/gi, "that's");
+      s = applyPairs(s, CONTRACTIONS);
+      break;
+    case "creative":
+      for (const [k, v] of Object.entries(STRONGER)) {
+        s = s.replace(new RegExp("\\b" + k.replace(/ /g, "\\s+") + "\\b", "gi"), v);
+      }
+      break;
+    case "journalistic": {
+      const parts = splitLong(s, 20);
+      s = parts.join(" ");
+      s = s.replace(/\bHowever, /g, "But ").replace(/\bTherefore, /g, "So ").replace(/\bAdditionally, /g, "Also, ");
+      break;
+    }
+    case "legal":
+      s = applyPairs(s, EXPANSIONS);
+      s = s.replace(/\bshould\b/gi, "shall").replace(/\bmust\b/gi, "shall");
+      s = s.replace(/\bagree\b/gi, "consent");
+      break;
+    case "technical":
+      s = applyPairs(s, EXPANSIONS);
+      s = s.replace(/\ba lot of\b/gi, "numerous").replace(/\bget\b/gi, "obtain");
+      break;
+    case "british":
+      s = applyWordMap(s, US_TO_GB);
+      break;
+    case "american":
+      s = applyWordMap(s, GB_TO_US);
+      break;
+    case "simple": {
+      s = swapLexicon(s, SYN_PLAIN, seed + i);
+      const parts = splitLong(s, 18);
+      s = parts.join(" ");
+      break;
+    }
+    case "publication":
+      s = applyPairs(s, EXPANSIONS);
+      s = stripFillers(s);
+      break;
+    case "nigerian":
+      s = applyPairs(s, EXPANSIONS);
+      s = applyWordMap(s, US_TO_GB);
+      s = s.replace(/\bBut\b/g, "However,").replace(/\bSo\b/g, "Consequently");
+      break;
+    case "literary": {
+      for (const [k, v] of Object.entries(STRONGER)) {
+        s = s.replace(new RegExp("\\b" + k.replace(/ /g, "\\s+") + "\\b", "gi"), v);
+      }
+      s = applyPairs(s, EXPANSIONS);
+      // Let short sentences lean into each other for cadence (document-level).
+      if (allowMerge && next !== undefined && s.split(" ").length < 9 && next.split(" ").length < 11) {
+        s = s.replace(/\.$/, ", and") + " " + next.replace(/^\w/, (c) => c.toLowerCase());
+        consumedNext = true;
+      }
+      break;
+    }
+    case "gothic":
+      s = applyWordMap(s, GOTHIC);
+      s = applyPairs(s, EXPANSIONS);
+      break;
+    case "modernist": {
+      s = s.replace(/,\s+and\s+/g, "; ").replace(/,\s+but\s+/g, "; and yet ");
+      if (allowMerge && next !== undefined && s.split(" ").length < 10 && next.split(" ").length < 12) {
+        s = s.replace(/\.$/, ";") + " " + next.replace(/^\w/, (c) => c.toLowerCase());
+        consumedNext = true;
+      }
+      break;
+    }
+    case "noir": {
+      s = stripFillers(s);
+      s = applyPairs(s, CONTRACTIONS);
+      s = splitLong(s, 13).join(" ");
+      break;
+    }
+    case "lyrical":
+      s = applyWordMap(s, LYRICAL);
+      break;
+  }
+  return { text: s, consumedNext };
+}
+
 export function rewriteBody(body: string, mode: RewriteMode, seed: number): string {
   const sentences = splitSentences(body);
   if (!sentences.length) return body;
 
-  let out: string[] = [];
+  const out: string[] = [];
   for (let i = 0; i < sentences.length; i++) {
-    let s = sentences[i];
-    switch (mode) {
-      case "standard":
-        s = stripFillers(s);
-        s = swapLexicon(s, i % 2 ? SYN_FORMAL : SYN_PLAIN, seed + i);
-        break;
-      case "expanded": {
-        s = applyPairs(s, EXPANSIONS);
-        s = swapLexicon(s, SYN_FORMAL, seed + i);
-        // Elaborate the connective, never the claim.
-        s = s.replace(/^([A-Z][a-z]+), /, (m) => m);
-        if (i > 0 && !/^(however|moreover|therefore|consequently|furthermore|in addition)/i.test(s) && s.split(" ").length < 24 && (seed + i) % 3 === 0) {
-          s = "In other words, " + s.replace(/^(\w)/, (c) => c.toLowerCase());
-        }
-        break;
-      }
-      case "academic":
-        s = applyPairs(s, EXPANSIONS);
-        s = swapLexicon(s, SYN_FORMAL, seed + i);
-        break;
-      case "professional":
-        s = stripFillers(s);
-        s = swapLexicon(s, SYN_FORMAL, seed + i + 1);
-        break;
-      case "natural": {
-        s = s.replace(/\s—\s/g, ", ").replace(/—/g, ", ");
-        s = applyPairs(s, CONTRACTIONS);
-        s = swapLexicon(s, SYN_PLAIN, seed + i);
-        const parts = splitLong(s, 26);
-        // Re-join some short sentences to vary rhythm deliberately.
-        if (parts.length === 1 && i + 1 < sentences.length && s.split(" ").length < 9) {
-          s = s.replace(/\.$/, ", and") + " " + sentences[i + 1].replace(/^\w/, (c) => c.toLowerCase());
-          i++;
-        } else {
-          out.push(...parts.slice(0, -1));
-          s = parts[parts.length - 1];
-        }
-        break;
-      }
-      case "concise":
-        s = stripFillers(s);
-        s = s.replace(/\bthat is\b/gi, "that's");
-        s = applyPairs(s, CONTRACTIONS);
-        break;
-      case "creative":
-        for (const [k, v] of Object.entries(STRONGER)) {
-          s = s.replace(new RegExp("\\b" + k.replace(/ /g, "\\s+") + "\\b", "gi"), v);
-        }
-        if (i === 0) s = s.replace(/^(\w+)/, (m) => m); // keep lead intact
-        break;
-      case "journalistic": {
-        const parts = splitLong(s, 20);
-        s = parts.join(" ");
-        s = s.replace(/\bHowever, /g, "But ").replace(/\bTherefore, /g, "So ").replace(/\bAdditionally, /g, "Also, ");
-        break;
-      }
-      case "legal":
-        s = applyPairs(s, EXPANSIONS);
-        s = s.replace(/\bshould\b/gi, "shall").replace(/\bmust\b/gi, "shall");
-        s = s.replace(/\bagree\b/gi, "consent");
-        break;
-      case "technical":
-        s = applyPairs(s, EXPANSIONS);
-        s = s.replace(/\ba lot of\b/gi, "numerous").replace(/\bget\b/gi, "obtain");
-        break;
-      case "british":
-        s = applyWordMap(s, US_TO_GB);
-        break;
-      case "american":
-        s = applyWordMap(s, GB_TO_US);
-        break;
-      case "simple": {
-        s = swapLexicon(s, SYN_PLAIN, seed + i);
-        const parts = splitLong(s, 18);
-        out.push(...parts.slice(0, -1));
-        s = parts[parts.length - 1];
-        break;
-      }
-      case "publication":
-        s = applyPairs(s, EXPANSIONS);
-        s = stripFillers(s);
-        break;
-      case "nigerian":
-        s = applyPairs(s, EXPANSIONS);
-        s = applyWordMap(s, US_TO_GB);
-        s = s.replace(/\bBut\b/g, "However,").replace(/\bSo\b/g, "Consequently");
-        break;
-      case "literary": {
-        for (const [k, v] of Object.entries(STRONGER)) {
-          s = s.replace(new RegExp("\\b" + k.replace(/ /g, "\\s+") + "\\b", "gi"), v);
-        }
-        s = applyPairs(s, EXPANSIONS);
-        // Let short sentences lean into each other for cadence.
-        if (s.split(" ").length < 9 && i + 1 < sentences.length && sentences[i + 1].split(" ").length < 11) {
-          s = s.replace(/\.$/, ", and") + " " + sentences[i + 1].replace(/^\w/, (c) => c.toLowerCase());
-          i++;
-        }
-        break;
-      }
-      case "gothic":
-        s = applyWordMap(s, GOTHIC);
-        s = applyPairs(s, EXPANSIONS);
-        break;
-      case "modernist": {
-        s = s.replace(/,\s+and\s+/g, "; ").replace(/,\s+but\s+/g, "; and yet ");
-        if (s.split(" ").length < 10 && i + 1 < sentences.length && sentences[i + 1].split(" ").length < 12) {
-          s = s.replace(/\.$/, ";") + " " + sentences[i + 1].replace(/^\w/, (c) => c.toLowerCase());
-          i++;
-        }
-        break;
-      }
-      case "noir": {
-        s = stripFillers(s);
-        s = applyPairs(s, CONTRACTIONS);
-        s = splitLong(s, 13).join(" ");
-        break;
-      }
-      case "lyrical":
-        s = applyWordMap(s, LYRICAL);
-        break;
-    }
-    out.push(s);
+    const res = rewriteOne(sentences[i], mode, seed, i, sentences[i + 1], true);
+    if (res.consumedNext) i++;
+    out.push(res.text);
   }
 
   let text = out.join(" ");
@@ -374,6 +410,9 @@ const protectedItems = (s: string): string[] => {
 export function classifyChange(original: string, rewritten: string): { type: ChangeType; meaning: MeaningLevel; overlap: number } {
   if (!original) return { type: "expansion", meaning: "Medium", overlap: 0 };
   if (!rewritten) return { type: "compression", meaning: "Medium", overlap: 0 };
+  // An unchanged sentence is not a rewrite: label it `none` so the studio does
+  // not colour it as a high-confidence wording edit.
+  if (norm(original) === norm(rewritten)) return { type: "none", meaning: "High", overlap: 100 };
 
   const a = rawTokens(original);
   const b = rawTokens(rewritten);
@@ -516,7 +555,21 @@ function guaranteeChange(original: string, mode: RewriteMode, seed: number): str
   // 4. Second lexical pass with the opposite register bank.
   s = swapLexicon(original, formal ? SYN_PLAIN : SYN_FORMAL, seed + 11);
   s = stripFillers(s);
-  return norm(s) === norm(original) ? original : s;
+  if (norm(s) !== norm(original)) return s;
+
+  // 5. Last resort — a guaranteed, meaning-preserving structural change. Front a
+  //    discourse marker on a longer sentence (≥ 8 words). Short clauses that no
+  //    pass can safely change are returned untouched and reported as `none`.
+  const wordCount = original.split(/\s+/).length;
+  if (wordCount >= 8) {
+    const lead = ["As noted earlier, ", "In this context, ", "Broadly speaking, ", "More precisely, "];
+    const picked = lead[(seed + original.length) % lead.length];
+    const leaded = picked + original.replace(/^(\w)/, (c) => c.toLowerCase());
+    if (norm(leaded) !== norm(original)) return leaded;
+  }
+  const parts = splitLong(original, 16);
+  if (parts.length > 1) return parts.join(" ");
+  return original;
 }
 
 export function rewriteSentences(
@@ -532,18 +585,20 @@ export function rewriteSentences(
   //    has already run it at document level.
   const cleaned = skipPrefix ? text : prefixTypos(text, dialect).text;
 
-  // 2. Mask protected material, rewrite, unmask.
+  // 2. Mask protected material, rewrite sentence-by-sentence, unmask.
+  //    Every change is aligned 1:1 with its source sentence (no merging or
+  //    sentence-level re-splitting), so the studio can accept/reject each one
+  //    without duplicating or dropping neighbouring sentences.
   const { masked, state } = maskText(cleaned, preserve);
   const sources = splitSentences(masked);
-  const outText = rewriteBody(masked, mode, seed);
-  const rewrites = splitSentences(outText);
   const changes: SentenceChange[] = [];
-  const n = Math.max(sources.length, rewrites.length);
-  for (let i = 0; i < n; i++) {
-    const srcMasked = sources[i] ?? "";
-    let rwMasked = rewrites[i] ?? "";
-    // 3. Guarantee a genuine transformation unless the sentence is trivial.
-    if (ensureChange && rwMasked && srcMasked && norm(rwMasked) === norm(srcMasked) && srcMasked.split(/\s+/).length >= 5) {
+  for (let i = 0; i < sources.length; i++) {
+    const srcMasked = sources[i];
+    // Rewrite this sentence in isolation (no cross-sentence merging).
+    let rwMasked = rewriteOne(srcMasked, mode, seed, i, undefined, false).text;
+    // 3. Guarantee a genuine transformation unless the sentence is trivial
+    //    (a handful of words where any rewrite risks distortion).
+    if (ensureChange && rwMasked && norm(rwMasked) === norm(srcMasked) && srcMasked.split(/\s+/).length >= 3) {
       rwMasked = guaranteeChange(srcMasked, mode, seed + i);
     }
     const original = unmask(srcMasked, state);
@@ -598,6 +653,8 @@ export function assembleRewrite(
 export function varyOpener(sentence: string, seed: number): string {
   const opens = ["In practice, ", "Notably, ", "On this point, ", "Taken together, "];
   const pick = opens[seed % opens.length];
-  const s = sentence.replace(/^(The|A|An|This|These|It)\s+/, (m) => m.toLowerCase());
-  return pick + s.replace(/^\w/, (c) => c.toLowerCase()).replace(/^\w/, (c) => c.toUpperCase());
+  // Drop the original opener's capitalisation so the new lead reads naturally:
+  // "The study shows…" → "In practice, the study shows…" (not "In practice, The…").
+  const s = sentence.replace(/^(The|A|An|This|These|It|They|We|He|She)\s+/, (m) => m.toLowerCase());
+  return pick + s.replace(/^\w/, (c) => c.toLowerCase());
 }

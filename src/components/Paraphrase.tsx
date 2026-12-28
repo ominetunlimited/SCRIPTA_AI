@@ -97,8 +97,8 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
       const finalTextAll = assembleFrom(rw, {});
       const compareSource = useScope.kind === "full" ? app.doc : scopeText;
 
-      const before = analyze(compareSource);
-      const after = analyze(finalTextAll);
+      const before = analyze(compareSource, app.settings.writingMode, app.dictionary, app.settings.dialect);
+      const after = analyze(finalTextAll, app.settings.writingMode, app.dictionary, app.settings.dialect);
       const simBefore = similarityOf(compareSource).score;
       const simAfter = similarityOf(finalTextAll).score;
       const citeRe = /(?:\b[A-Z][A-Za-z-]+(?:\s(?:et al\.|and [A-Z][A-Za-z-]+))?\s\(\d{4}\))|(?:\([A-Z][A-Za-z-]+, \d{4}\))/g;
@@ -124,7 +124,7 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
       });
 
       // ---- post-generation validation pipeline (§27, §51) ----
-      const spellOf = (s: string) => analyze(s).issues.filter((i) => i.kind === "spelling");
+      const spellOf = (s: string) => analyze(s, app.settings.writingMode, app.dictionary, app.settings.dialect).issues.filter((i) => i.kind === "spelling");
       const srcSpell = spellOf(compareSource);
       const outSpell = spellOf(finalTextAll);
       const seen = new Set<string>();
@@ -134,8 +134,11 @@ export default function Paraphrase({ app }: { app: AppCtx }) {
         seen.add(i.match.toLowerCase());
         sourceFixes.push({ word: i.match, fix: i.replacement });
       }
-      const srcWords = sourceFixes.map((f) => f.word);
-      const outUnknown = [...new Set(outSpell.map((i) => i.match).filter((w) => !srcWords.some((s) => s.toLowerCase() === w.toLowerCase())))];
+      // Words the rewrite introduced that the source never contained are the
+      // signal we care about. Also ignore soft "unfamiliar" prompts (names,
+      // technical terms) — they are not spelling errors.
+      const srcFlaggedAll = new Set(srcSpell.map((i) => i.match.toLowerCase()));
+      const outUnknown = [...new Set(outSpell.filter((i) => i.category !== "unfamiliar").map((i) => i.match).filter((w) => !srcFlaggedAll.has(w.toLowerCase())))];
 
       const numRe = /\b\d+(?:[.,]\d+)*\b/g;
       const srcNums = (compareSource.match(numRe) ?? []) as string[];

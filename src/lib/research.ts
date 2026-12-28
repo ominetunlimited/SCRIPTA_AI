@@ -101,23 +101,36 @@ export function scanIdentifiers(text: string): IdentifierHit[] {
 
 function parseRefBlock(raw: string, index: number): RefEntry {
   const issues: RefEntryIssue[] = [];
-  const doi = raw.match(/10\.\d{4,9}\/[^\s)]+/)?.[0];
+  const doi = raw.match(/10\.\d{4,9}\/[^\s)]+/)?.[0]?.replace(/[.,;]+$/, "");
   const arxiv = raw.match(/arXiv:\d{4}\.\d{4,5}/i)?.[0];
   const orcid = raw.match(/\b\d{4}-\d{4}-\d{4}-\d{3}[\dX]\b/)?.[0];
-  const yearM = raw.match(/\((\d{4})\)|\b(19|20)\d{2}\b/);
-  const year = yearM ? (yearM[1] ?? yearM[0]) : "";
 
-  const authorPart = raw.split(/\(\d{4}\)/)[0].replace(/[.,\s]+$/, "");
-  const surname = (authorPart.split(/[,&]/)[0].trim().split(/\s+/)[0] ?? "").replace(/[.,]+$/, "");
+  // Year: prefer the parenthesised APA year, else any 19xx/20xx token.
+  const parenYear = raw.match(/\((\d{4})[a-z]?\)/);
+  const bareYear = raw.match(/\b((?:19|20)\d{2})[a-z]?\b/);
+  const year = parenYear?.[1] ?? bareYear?.[1] ?? "";
+  // Locate where the title begins: just after the year (APA) or after the
+  // author block. "Osei, K. (2024)." has no title and must stay empty.
+  const yearAt = parenYear ? (parenYear.index ?? 0) + parenYear[0].length : (bareYear?.index ?? 0);
 
-  const afterYear = raw.split(/\(\d{4}\)/)[1] ?? "";
-  const titleM = afterYear.match(/^\s*([^.]+)\./);
-  const title = (titleM ? titleM[1] : afterYear).replace(/^\s+/, "").trim();
+  const authorPart = (parenYear ? raw.slice(0, parenYear.index ?? 0) : raw.slice(0, bareYear?.index ?? 0))
+    .replace(/[.,\s]+$/, "")
+    .replace(/^\s+/, "")
+    .trim();
+  const surname = (authorPart.split(/[,&]/)[0].trim().split(/\s+/)[0] ?? "").replace(/[.,\s]+$/, "") || (authorPart.split(/\s+/).pop() ?? "").replace(/[.,]+$/, "");
 
-  let venue = afterYear.slice(title.length + 1)
-    .replace(/\bdoi:.*$/i, "").replace(/\barXiv:.*$/i, "").replace(/\bORCID.*$/i, "")
-    .replace(/[.\s]+$/g, "").replace(/^\s*[.,]\s*/, "").trim();
-  venue = venue.replace(/,\s*\d+\([^)]*\).*$/, "").replace(/,\s*\d+[,.]?\s*[\d-]+\s*$/, "").trim();
+  // Everything after the year, minus the leading period/space, is title + venue.
+  let tail = raw.slice(yearAt).replace(/^[).\s,;:]+/, "").trim();
+  // Drop trailing identifier fragments before splitting title from venue.
+  const tailNoId = tail.replace(/\s*\b(?:doi:\s*\S+|https?:\/\/\S+|arXiv:\S+|ORCID\s+\S+)/gi, "").replace(/[\s.]+$/g, "").trim();
+  const titleM = tailNoId.match(/^([^.?!]+)(?:[.?!]\s+|$)/);
+  const title = (titleM ? titleM[1] : tailNoId).trim();
+  const usedTitle = titleM ? titleM[0].length : title.length;
+  let venue = tailNoId.slice(usedTitle).replace(/^[.\s]+/, "").trim();
+  // Remove volume/issue/pages that trail the venue: "Journal, 12(3), 45-67".
+  venue = venue.replace(/,\s*\d+\([^)]*\).*$/, "").replace(/,\s*\d+[,.]?\s*[\d–-]+\s*$/, "").replace(/,\s*\d+\s*$/, "").replace(/[\s.]+$/g, "").trim();
+  // An arXiv-only reference is a preprint venue.
+  if (!venue && arxiv) venue = "arXiv preprint";
 
   if (!year) issues.push({ kind: "style", label: "Missing year", severity: "medium" });
   if (!title || title.length < 4) issues.push({ kind: "incomplete", label: "Incomplete record — title missing", severity: "high" });
@@ -172,26 +185,33 @@ export function analyzeResearch(doc: string): ResearchReport {
 
   const cites: { author: string; year: string; matched: boolean }[] = [];
   const citeSeen = new Set<string>();
+  const matchRef = (author: string, year: string) =>
+    refs.filter((r) => r.surname.toLowerCase() === author.toLowerCase() && r.year === year);
   const push = (author: string, year: string) => {
-    const key = author + "-" + year;
+    const key = author.toLowerCase() + "-" + year;
     if (citeSeen.has(key)) return;
     citeSeen.add(key);
-    const matched = refs.some((r) => r.surname.toLowerCase() === author.toLowerCase() && r.year === year);
-    cites.push({ author, year, matched });
-    const r = refs.find((x) => x.surname.toLowerCase() === author.toLowerCase() && x.year === year);
-    if (r) r.citedInText = true;
+    const hits = matchRef(author, year);
+    cites.push({ author, year, matched: hits.length > 0 });
+    // Mark every reference that matches (duplicate entries included) as cited.
+    for (const r of hits) r.citedInText = true;
   };
-  for (const m of body.matchAll(/\b([A-Z][A-Za-z-]+(?:\s(?:et al\.|and [A-Z][A-Za-z-]+))?)\s*\((\d{4})\)/g)) {
+  for (const m of body.matchAll(/\b([A-Z][A-Za-z-]+(?:\s(?:et al\.|and [A-Z][A-Za-z-]+))?)\s*\((\d{4})[a-z]?\)/g)) {
     push(m[1].split(" ")[0], m[2]);
   }
-  for (const m of body.matchAll(/\(([A-Z][A-Za-z-]+),\s*(\d{4})(?:\s*;\s*[A-Z][A-Za-z-]+,\s*\d{4})*\)/g)) {
-    push(m[1], m[2]);
-    for (const extra of m[0].matchAll(/;\s*([A-Z][A-Za-z-]+),\s*(\d{4})/g)) push(extra[1], extra[2]);
+  // Parenthetical citations: (Smith, 2024), (Smith, 2024; Bello, 2023), (Smith & Jones, 2024)
+  for (const m of body.matchAll(/\(([^()]{0,120}?\d{4}[a-z]?[^()]{0,120}?)\)/g)) {
+    for (const part of m[1].split(/;/)) {
+      const cm = part.match(/^\s*([A-Z][A-Za-z-]+)(?:\s*(?:et al\.?|and|&)\s*[A-Z][A-Za-z-]+)?,?\s+(\d{4})/);
+      if (cm) push(cm[1], cm[2]);
+    }
   }
 
   refs.forEach((r) => {
     if (!r.citedInText && r.title) {
-      r.issues.push({ kind: "uncited", label: "Never cited in the text", severity: "low" });
+      // A duplicate of a cited reference is not "uncited" — point at the duplicate instead.
+      const dupOf = refs.find((o) => o !== r && o.citedInText && norm(o.title) && norm(o.title) === norm(r.title));
+      if (!dupOf) r.issues.push({ kind: "uncited", label: "Never cited in the text", severity: "low" });
     }
   });
 
