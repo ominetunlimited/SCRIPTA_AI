@@ -4,3 +4,4 @@ dist/
 build/
 .firebase/
 *.log
+scripts/_*.bundle.mjs
